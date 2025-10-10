@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { dbg } from '../../shared/debug';
 import { GameUI } from './ui/GameUI';
-import { GameEngine } from './engine/GameEngine';
 import { PlayerInstance } from './instances/PlayerInstance';
 import { colliderManager } from './engine/Collider';
 import { Config } from './config';
