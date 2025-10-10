@@ -1,0 +1,408 @@
+import * as THREE from 'three';
+import { dbg } from '../../shared/debug';
+import { GameUI } from './ui/GameUI';
+import { GameEngine } from './engine/GameEngine';
+import { PlayerInstance } from './instances/PlayerInstance';
+import { colliderManager } from './engine/Collider';
+import { Config } from './config';
+import { ShopItem } from '../../shared/types/game';
+
+/**
+ * PlayerController
+ *
+ * Handles input, camera control, shooting and syncing the local Player state
+ * with visual representations (PlayerInstance / Mesh). Responsibilities:
+ * - Translate keyboard/mouse input into player movement (camera-relative)
+ * - Orbit camera with right-button drag
+ * - Create and update bullets
+ * - Expose simple API used by external systems (takeDamage, heal, reload)
+ *
+ * Note: rendering and collision are handled by other modules; this class
+ * focuses on direct player interactions and local view.
+ */
+export class PlayerController {
+  private _instance: PlayerInstance;
+
+  private _scene: THREE.Scene;
+  private _keys: Set<string> = new Set();
+  private _mousePosition: THREE.Vector2 = new THREE.Vector2();
+  private _bullets: THREE.Mesh[] = [];
+  private _gameUI: GameUI;
+
+  // Input state
+  private _isDragging: boolean = false;
+  private _isShooting: boolean = false;
+
+  // Camera controls
+  private _cameraAngleX: number = 0; // Horizontal rotation
+  private _cameraAngleY: number = 0; // Vertical rotation
+  // Camera elevation limits (radians). Prevent camera from going too far up/down.
+  private readonly r_minCameraAngleY: number = Config.PLAYER_DEFAULT_MIN_CAMERA_ANGLE_Y;
+  private readonly r_maxCameraAngleY: number = Config.PLAYER_DEFAULT_MAX_CAMERA_ANGLE_Y;
+
+  constructor(
+    instance: PlayerInstance,
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    gameUI: GameUI
+  ) {
+    this._instance = instance;
+    this._instance.camera = camera;
+    this._scene = scene;
+    this._gameUI = gameUI;
+    this._setupInput();
+  }
+
+  private _setupInput(): void {
+    // Keyboard input
+    window.addEventListener('keydown', (e) => {
+      this._keys.add(e.key.toLowerCase());
+
+      // Manual reload on 'r'
+      if (e.key.toLowerCase() === 'r') {
+        dbg('manual reload requested');
+        this._startReload();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this._keys.delete(e.key.toLowerCase());
+    });
+
+    // Mouse input
+    // Prevent default context menu so right-click can be used for camera dragging
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.addEventListener('mousemove', (e) => {
+      if (this._isDragging) {
+        // Handle camera rotation when isDragging
+        this._cameraAngleX -= e.movementX * this._instance.cameraSensitivity;
+        this._cameraAngleY -= e.movementY * this._instance.cameraSensitivity;
+
+        // Clamp vertical rotation to a user-friendly range
+        this._cameraAngleY = Math.max(
+          this.r_minCameraAngleY,
+          Math.min(this.r_maxCameraAngleY, this._cameraAngleY)
+        );
+      }
+
+      this._mousePosition.x = (e.clientX / window.innerWidth) * 2 - 1;
+      this._mousePosition.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 0) {
+        this._isShooting = true;
+        dbg('mousedown left -> shooting start');
+      } else if (e.button === 2) {
+        this._isDragging = true;
+        // visual feedback
+        try {
+          document.body.style.cursor = 'grabbing';
+        } catch (err) {
+          console.error('unable to set cursor grabbing', err);
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this._isShooting = false;
+        dbg('mouseup left -> shooting stop');
+
+        // on click release, perform a raycast to detect shop sign clicks
+        try {
+          // mousePosition is already normalized in mousemove handler
+          const mouse = new THREE.Vector2(this._mousePosition.x, this._mousePosition.y);
+          const raycaster = new THREE.Raycaster();
+          raycaster.setFromCamera(mouse, this._instance.camera);
+          const intersects = raycaster.intersectObjects(this._scene.children, true);
+          for (const inter of intersects) {
+            const obj = inter.object as THREE.Object3D & { userData?: { shopItem?: ShopItem } };
+            if (obj && obj.userData && obj.userData.shopItem) {
+              // Ensure player is in proximity (shop UI already opens only when in range)
+              this._gameUI.buyItem(obj.userData.shopItem);
+              break;
+            }
+          }
+        } catch (err) {
+          console.error('error during shop click raycast', err);
+        }
+
+      } else if (e.button === 2) {
+        this._isDragging = false;
+        try {
+          document.body.style.cursor = 'default';
+        } catch (err) {
+          console.error('unable to reset cursor', err);
+        }
+      }
+    });
+  }
+
+  /**
+   * Update the player controller
+   * @param deltaTime - The time since the last update
+   */
+  public update(deltaTime: number): void {
+    this._handleMovement(deltaTime);
+    this._handleShooting();
+    this._updateBullets(deltaTime);
+    this._updateCamera();
+    this._checkShopProximity();
+  }
+
+  private _checkShopProximity(): void {
+    // If player not alive or no mesh, do nothing
+    if (!this._instance.isAlive) return;
+
+    // find any collider that belongs to the shop (we named its group 'shop_instance')
+    const all = colliderManager.getAll();
+    const playerMesh = this._instance.getMesh ? this._instance.getMesh() : this._instance.mesh;
+    const playerCollider = colliderManager.getByMesh(playerMesh);
+    if (!playerCollider) return;
+
+    const shopCollider = all.find(c => c.mesh && (c.mesh.name === 'shop_instance' || c.mesh.parent?.name === 'shop_instance') && c.isTrigger);
+
+    if (shopCollider && shopCollider.intersects(playerCollider)) {
+      // open shop UI
+      this._gameUI.openShop();
+    } else {
+      // close if open
+      this._gameUI.closeShop();
+    }
+  }
+
+  private _handleMovement(deltaTime: number): void {
+    if (!this._instance.isAlive) return;
+
+    const moveSpeed = Config.PLAYER_WALK_SPEED;
+    const velocity = new THREE.Vector3(0, 0, 0);
+
+    // WASD movement
+    if (this._keys.has('w')) velocity.z += 1;
+    if (this._keys.has('s')) velocity.z -= 1;
+    if (this._keys.has('a')) velocity.x -= 1;
+    if (this._keys.has('d')) velocity.x += 1;
+
+    // Normalize diagonal movement
+    if (velocity.lengthSq() > 0) {
+      velocity.normalize().multiplyScalar(moveSpeed * deltaTime);
+
+      // ---- CAMERA-BASED MOVEMENT ----
+      // Get the camera's forward and right vectors
+      const cameraDirection = new THREE.Vector3();
+      this._instance.camera.getWorldDirection(cameraDirection);
+      cameraDirection.y = 0; // Ignore vertical tilt
+      cameraDirection.normalize();
+
+      const cameraRight = new THREE.Vector3();
+      cameraRight.crossVectors(cameraDirection, new THREE.Vector3(0, 1, 0)).normalize();
+
+      // Combine WASD with camera orientation
+      const moveDir = new THREE.Vector3();
+      moveDir.addScaledVector(cameraDirection, velocity.z);
+      moveDir.addScaledVector(cameraRight, velocity.x);
+      // Use raw direction for rotation (don't multiply by delta here)
+      const moveDirFlat = moveDir.clone();
+      moveDir.normalize().multiplyScalar(moveSpeed * deltaTime);
+
+      // Update player position
+      this._instance.position.x += moveDir.x;
+      this._instance.position.z += moveDir.z;
+      dbg('move', { x: this._instance.position.x, z: this._instance.position.z });
+
+      // Keep player within arena bounds: GameEngine places arena centered at origin with width = ARENA_SIZE
+      // so the usable range along each axis is +/- ARENA_SIZE/2. Subtract a padding equal to the player's half-width
+      // so the mesh doesn't overlap the walls.
+      const arenaHalf = Config.ARENA_SIZE / 2;
+      // Half of player mesh width. Use a Box3 around the mesh so we account for
+      // geometry, scale and any transforms. This is general and works for
+      // BufferGeometry / BoxGeometry / grouped meshes.
+      const tempBox = new THREE.Box3().setFromObject(this._instance.mesh);
+      const playerHalfWidth = tempBox.getSize(new THREE.Vector3()).x / 2;
+      const minPos = -arenaHalf + playerHalfWidth;
+      const maxPos = arenaHalf - playerHalfWidth;
+      const clamped = this._instance.position;
+      clamped.x = Math.max(minPos, Math.min(maxPos, clamped.x));
+      clamped.z = Math.max(minPos, Math.min(maxPos, clamped.z));
+      this._instance.position = clamped;
+
+      // Rotate player to face movement direction
+      if (moveDirFlat.lengthSq() > 0.0001) {
+        // atan2 expects (x,z) order to compute rotation around Y
+        const targetYaw = Math.atan2(moveDirFlat.x, moveDirFlat.z);
+        // Update underlying Player rotation
+        this._instance.rotation.y = targetYaw;
+      }
+    }
+  }
+
+  /**
+   * Handle shooting
+   */
+  private _handleShooting(): void {
+    if (!this._instance.isAlive || !this._isShooting) return;
+
+    // If weapon can fire, delegate to shoot() which will call EquippedWeapon.fire()
+    if (this._instance.equippedWeapon.canFire()) {
+      const result = this._instance.equippedWeapon.fire();
+      if (result.success) {
+        // spawn bullet with returned damage
+        this._shoot(result.damage);
+        dbg('shot fired', { ammo: this._instance.equippedWeapon.ammo });
+      }
+    } else {
+      // No ammo or can't fire: start reload if not already reloading
+      if (
+        this._instance.equippedWeapon.ammo <= 0 &&
+        !this._instance.equippedWeapon.isReloading &&
+        this._instance.equippedWeapon.carriedAmmo > 0
+      ) {
+        dbg('no ammo or weapon cooling -> start reload');
+        this._startReload();
+      }
+    }
+  }
+
+  /**
+   * Start reloading the weapon
+   */
+  private _startReload(): void {
+    if (this._instance.equippedWeapon.isReloading) return;
+
+    this._gameUI.showLoadingPanel();
+
+    // Ask weapon instance to start reload (it will manage reloadRemaining)
+    this._instance.equippedWeapon.startReload();
+
+    setTimeout(() => {
+      this._instance.equippedWeapon.reloadImmediate();
+      this._gameUI.hideLoadingPanel();
+    }, this._instance.equippedWeapon.reloadTime * 1000);
+  }
+
+  private _shoot(damageFromFire?: number): void {
+    // Create bullet
+    const bulletGeometry = Config.BULLET_GEOMETRY;
+    const bulletMaterial = Config.BULLET_MATERIAL;
+    const bullet = new THREE.Mesh(bulletGeometry, bulletMaterial);
+    dbg('bullet created');
+
+    // Position bullet at player mesh
+    bullet.position.copy(this._instance.mesh.position);
+    bullet.position.y += 1; // Slightly above player
+    dbg('bullet positioned', { x: bullet.position.x, y: bullet.position.y, z: bullet.position.z });
+
+    // Calculate bullet direction (towards mouse cursor)
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(this._mousePosition, this._instance.camera);
+
+    const direction = raycaster.ray.direction;
+    // We don't want the bullet to go up or down
+    direction.y = 0;
+    direction.normalize();
+
+    bullet.userData = {
+      direction: direction.clone(),
+      distance: 0,
+      damage:
+        typeof damageFromFire === 'number'
+          ? damageFromFire
+          : this._instance.equippedWeapon.calculateDamage(),
+      playerId: this._instance.id,
+    };
+
+    this._bullets.push(bullet);
+    this._scene.add(bullet); // Add to scene
+    dbg('bullet added to scene; bullets:', this._bullets.length);
+  }
+
+  private _updateBullets(deltaTime: number): void {
+    for (let i = this._bullets.length - 1; i >= 0; i--) {
+      const bullet = this._bullets[i]!;
+      const userData = bullet.userData;
+
+      // Move bullet
+      const moveDistance = this._instance.equippedWeapon.bulletSpeed * deltaTime;
+      bullet.position.add(userData.direction.clone().multiplyScalar(moveDistance));
+      userData.distance += moveDistance;
+      // dbg('bullet move', { d: userData.distance });
+
+      // Remove bullet if it's traveled too far
+      if (userData.distance > this._instance.equippedWeapon.bulletRange) {
+        this._scene.remove(bullet);
+        this._bullets.splice(i, 1);
+        dbg('bullet removed (max distance)', { bullets: this._bullets.length });
+      }
+    }
+  }
+
+  private _updateCamera(): void {
+    // Camera spherical coordinates: cameraAngleX = azimuth (around Y), cameraAngleY = elevation
+    const distance = Config.PLAYER_CAMERA_DISTANCE;
+    const verticalOffset = Config.PLAYER_CAMERA_HEIGHT;
+
+    // Ensure cameraAngleY stays within allowed bounds even if modified elsewhere
+    this._cameraAngleY = Math.max(
+      this.r_minCameraAngleY,
+      Math.min(this.r_maxCameraAngleY, this._cameraAngleY)
+    );
+
+    // Convert spherical (azimuth, elevation) to Cartesian
+    const x = Math.sin(this._cameraAngleX) * Math.cos(this._cameraAngleY) * distance;
+    const y = Math.sin(this._cameraAngleY) * distance + verticalOffset;
+    const z = Math.cos(this._cameraAngleX) * Math.cos(this._cameraAngleY) * distance;
+
+    const targetPosition = new THREE.Vector3(
+      this._instance.position.x + x,
+      this._instance.position.y + y,
+      this._instance.position.z + z
+    );
+
+    this._instance.camera.position.lerp(targetPosition, 0.15);
+
+    // Make camera look at player's head/eye position
+    const lookAtY = this._instance.position.y + verticalOffset;
+    this._instance.camera.lookAt(this._instance.position.x, lookAtY, this._instance.position.z);
+    // Update the player rotation
+    //this.player.rotation = new THREE.Vector3(0, this.camera.rotation.y, 0);
+    dbg('camera', {
+      x: this._instance.camera.position.x,
+      y: this._instance.camera.position.y,
+      z: this._instance.camera.position.z,
+    });
+  }
+
+  public getBullets(): THREE.Mesh[] {
+    return this._bullets;
+  }
+
+  public removeBullet(bullet: THREE.Mesh): void {
+    const index = this._bullets.indexOf(bullet);
+    if (index > -1) {
+      this._bullets.splice(index, 1);
+      this._scene.remove(bullet);
+      dbg('bullet removed (collision)');
+    }
+  }
+
+  public takeDamage(damage: number): void {
+    if (!this._instance.isAlive) return;
+
+    this._instance.health -= damage;
+    dbg('player damage', { damage, health: this._instance.health });
+    if (this._instance.health <= 0) {
+      this._instance.health = 0;
+      this._instance.isAlive = false;
+      this._onPlayerDeath();
+    }
+  }
+
+  private _onPlayerDeath(): void {
+    // Change player color to indicate death
+    const material = this._instance.mesh.material as THREE.MeshStandardMaterial;
+    material.color.setHex(Config.PLAYER_DEATH_COLOR);
+    material.emissive.setHex(Config.PLAYER_DEATH_EMISSION_COLOR);
+  }
+}

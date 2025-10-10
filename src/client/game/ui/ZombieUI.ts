@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+
+/**
+ * ZombieUI
+ *
+ * Small helper that creates and updates a health bar group attached to a
+ * zombie mesh. This keeps UI-related visual code separate from the instance
+ * logic and allows reuse if we later want to change the appearance.
+ */
+export class ZombieUI {
+  private _group: THREE.Group;
+  private _bg: THREE.Mesh;
+  private _fg: THREE.Mesh;
+  private _barWidth: number;
+
+  constructor(barWidth = 1.0, barHeight = 0.12, barDepth = 0.02) {
+    this._barWidth = barWidth;
+    this._group = new THREE.Group();
+    this._group.position.set(0, 1.2, 0);
+
+    const bgGeo = new THREE.BoxGeometry(barWidth, barHeight, barDepth);
+    const bgMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+    this._bg = new THREE.Mesh(bgGeo, bgMat);
+
+    const fgGeo = new THREE.BoxGeometry(barWidth, barHeight, barDepth + 0.001);
+    const fgMat = new THREE.MeshBasicMaterial({ color: 0x44ff44 });
+    this._fg = new THREE.Mesh(fgGeo, fgMat);
+    this._fg.position.set(0, 0, barDepth / 2 + 0.001);
+
+    this._group.add(this._bg);
+    this._group.add(this._fg);
+    this._group.visible = false;
+  }
+
+  attachTo(mesh: THREE.Object3D): void {
+    mesh.add(this._group);
+  }
+
+  setVisible(visible: boolean): void {
+    this._group.visible = visible;
+  }
+
+  /**
+   * Update the foreground width based on health ratio (0..1). Anchors left.
+   */
+  updateRatio(ratio: number): void {
+    const clamped = Math.max(0.0001, Math.min(1, ratio));
+    this._fg.scale.x = clamped;
+    const fgOffset = (clamped - 1) * this._barWidth / 2;
+    this._fg.position.x = fgOffset;
+  }
+
+  /**
+   * Orient the bar so it faces the camera. If the bar is attached to a mesh,
+   * convert the camera world position into the mesh local space first.
+   */
+  faceCamera(camera: THREE.Camera, parentMesh?: THREE.Object3D): void {
+    const camWorldPos = new THREE.Vector3();
+    camera.getWorldPosition(camWorldPos);
+    if (parentMesh) {
+      // convert camera world position into the parent's local space
+      parentMesh.worldToLocal(camWorldPos);
+    }
+    this._group.lookAt(camWorldPos);
+  }
+}
