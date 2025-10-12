@@ -4,6 +4,7 @@ import { Collider } from '../engine/Collider';
 import { WeaponInstance } from './WeaponInstance';
 import { WeaponsManager } from '../Weapons';
 import { Config } from '../config';
+import { loadGLTFAsync, centerOnFloor, fitToSize } from '../loaders/ModelLoader';
 
 export class PlayerInstance {
   /* General */
@@ -22,7 +23,11 @@ export class PlayerInstance {
     this._player.position = pos as { x: number; y: number; z: number };
 
     // Update mesh position to follow the Player position
-    this.mesh.position.set(this._player.position.x, this._player.position.y, this._player.position.z);
+    this.mesh.position.set(
+      this._player.position.x,
+      this._player.position.y,
+      this._player.position.z
+    );
   }
   get position(): { x: number; y: number; z: number } {
     return this._player.position;
@@ -40,7 +45,11 @@ export class PlayerInstance {
     this._player.rotation = rot as { x: number; y: number; z: number };
 
     // Update mesh rotation to follow the Player rotation
-    this.mesh.rotation.set(this._player.rotation.x, this._player.rotation.y, this._player.rotation.z);
+    this.mesh.rotation.set(
+      this._player.rotation.x,
+      this._player.rotation.y,
+      this._player.rotation.z
+    );
   }
   get rotation(): { x: number; y: number; z: number } {
     return this._player.rotation;
@@ -123,16 +132,19 @@ export class PlayerInstance {
     this._collider = col;
   }
 
-  private _mesh: THREE.Mesh;
-  get mesh(): THREE.Mesh {
+  private _mesh: THREE.Object3D;
+  get mesh(): THREE.Object3D {
     return this._mesh;
   }
-  set mesh(m: THREE.Mesh) {
+  set mesh(m: THREE.Object3D) {
     this._mesh = m;
   }
 
   private _geometry: THREE.BoxGeometry = Config.PLAYER_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.PLAYER_DEFAULT_MATERIAL;
+
+  // Optional mixer for animated models
+  private _mixer?: THREE.AnimationMixer | undefined;
 
   /**
    * Constructor
@@ -144,27 +156,69 @@ export class PlayerInstance {
     // Set the first weapon
     this.equippedWeapon = this._weaponManager.currentWeapon;
 
-    this._mesh = new THREE.Mesh(this._geometry, this._material);
-    this._mesh.position.set(player.position.x, player.position.y, player.position.z);
-    this._mesh.name = `player_${player.id}`;
-    this._mesh.castShadow = true;
-    this._mesh.receiveShadow = true;
+    // Create a simple placeholder mesh synchronously so callers can attach colliders
+    const placeholder = new THREE.Mesh(this._geometry, this._material);
+    placeholder.position.set(player.position.x, player.position.y, player.position.z);
+    placeholder.name = `player_${player.id}`;
+    placeholder.castShadow = true;
+    placeholder.receiveShadow = true;
+    this._mesh = placeholder;
+    scene.add(this._mesh);
 
-    scene.add(this.mesh);
+    // Try to load a more detailed player model asynchronously. If it succeeds,
+    // replace the placeholder with the loaded group. Keep the placeholder in
+    // place until the model is ready so colliders remain valid.
+    loadGLTFAsync('/models/test/player.glb')
+      .then(({ group, mixer }) => {
+        try {
+          // Position and scale the loaded group to match expectations
+          centerOnFloor(group);
+          fitToSize(group, 1);
+
+          // Replace placeholder in the scene
+          const parent = placeholder.parent;
+          if (parent) {
+            // preserve world transform of placeholder
+            group.position.copy(placeholder.position);
+            group.rotation.copy(placeholder.rotation);
+            group.name = placeholder.name;
+            parent.add(group);
+            parent.remove(placeholder);
+          }
+
+          this._mesh = group;
+          this._mixer = mixer;
+        } catch (e) {
+          // If anything goes wrong, keep the placeholder and continue.
+          console.error('[ZombieInstance] failed to apply loaded model', e);
+        }
+      })
+      .catch((err) => {
+        // Keep placeholder on error; log for debugging
+        console.warn('[ZombieInstance] model load failed, using placeholder', err);
+      });
   }
 
   /**
    * Sync the mesh transform with the authoritative Player state.
    */
   public updateFromState(): void {
-    this.mesh.position.set(this._player.position.x, this._player.position.y, this._player.position.z);
-    this.mesh.rotation.set(this._player.rotation.x, this._player.rotation.y, this._player.rotation.z);
+    this.mesh.position.set(
+      this._player.position.x,
+      this._player.position.y,
+      this._player.position.z
+    );
+    this.mesh.rotation.set(
+      this._player.rotation.x,
+      this._player.rotation.y,
+      this._player.rotation.z
+    );
   }
 
   /**
    * Compatibility helper used by collider manager and callers that expect a getMesh() method.
    */
-  public getMesh(): THREE.Mesh {
+  public getMesh(): THREE.Object3D {
     return this.mesh;
   }
 
