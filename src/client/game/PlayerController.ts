@@ -366,11 +366,11 @@ export class PlayerController {
     this._instance.camera.lookAt(this._instance.position.x, lookAtY, this._instance.position.z);
     // Update the player rotation
     //this.player.rotation = new THREE.Vector3(0, this.camera.rotation.y, 0);
-    dbg('camera', {
+    /*dbg('camera', {
       x: this._instance.camera.position.x,
       y: this._instance.camera.position.y,
       z: this._instance.camera.position.z,
-    });
+    });*/
   }
 
   public getBullets(): THREE.Mesh[] {
