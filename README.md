@@ -115,61 +115,78 @@ Notes:
 - `ShopUI` is a small, focused UI component owned by `GameUI` (the main UI entry). Use `GameUI` as the single place to update HUD and player state.
 - Shared types live in `src/shared/types` so both client and server can import a single source of truth for interfaces.
 
-## Roadmap
+## Features
 
-A prioritized plan of work to take the project from prototype → playable → polished. Each item lists recommended subtasks and clear acceptance criteria.
+A list of feature to implement in the game
+## Features & Game TODO
 
-1) Start / Main Menu (High priority)
-	 - Deliverables: `StartMenu` UI with Start, Options, and Credits; keyboard/gamepad navigation
-	 - Subtasks:
-		 - Design modal/overlay layout and keyboard focus rules
-		 - Implement a DOM-based StartMenu that emits `startGame` and `openOptions` events
-		 - Wire `startGame` to the existing bootstrap flow so the engine begins when pressed
-	 - Acceptance: players can start a game from the menu and open options; menu visible on first load.
+This section is a prioritized TODO checklist for building the game. Use it as a single place to track features, art/audio assets, systems, and release tasks. Each item is actionable and (where helpful) references the implementation area in the repo.
 
-2) Audio & Music (High priority)
-	 - Deliverables: global AudioManager and `AudioControls` UI (master/music/sfx volume and mute)
-	 - Subtasks:
-		 - Implement a small AudioManager abstraction for music and SFX
-		 - Add `AudioControls` UI with sliders and mute toggles; persist settings to localStorage
-		 - Play lobby music and crossfade to gameplay music on start
-	 - Acceptance: audio settings persist and take effect immediately; music plays in lobby and switches on start.
+Core gameplay
+- [ ] Player movement polish (camera smoothing, input remapping)
+- [ ] Player progression / XP / leveling
+- [ ] Combat: hit detection, damage feedback, stagger/knockback
+- [ ] Enemy AI improvements (pathfinding, state machines, special behaviors)
+- [ ] Waves, spawn balancing, and difficulty scaling
+- [ ] Power-ups and temporary modifiers (speed, damage, shields)
 
-3) Shop & Economy (Medium priority)
-	 - Deliverables: server-validated purchases, item catalog and improved Shop UI
-	 - Subtasks:
-		 - Model the item catalog and expose it via an API or local manifest
-		 - Validate purchases server-side (simple endpoint) and sync player currency
-		 - Add purchase confirmation flow and error handling in the Shop UI
-	 - Acceptance: purchases are validated and reflected in the player state; UI communicates success/errors.
+Systems
+- [x] Model loader utility (uniform API + async) — `src/client/game/loaders/ModelLoader.ts`
+- [x] Collider manager and basic trigger handling — `src/client/game/engine/Collider.ts`
+- [x] Shop instance + UI (in-arena shop popup) — `src/client/game/instances/ShopInstance.ts`, `src/client/game/ui/ShopUI.ts`
+- [ ] Inventory & equipment system (persistence & sync with server)
+- [ ] Item / weapon data schema (JSON + server endpoints)
+- [ ] Save/load / persistent state (if needed)
 
-4) Visual Effects & Performance (Medium priority)
-	 - Deliverables: particle system with pooling and `EffectsUI` quality controls
-	 - Subtasks:
-		 - Implement a pooled particle spawner and basic FX (bullet impacts, blood, smoke)
-		 - Add `EffectsUI` slider/toggle to control intensity and quality presets
-		 - Profile and provide low/medium/high presets for performance-sensitive devices
-	 - Acceptance: effects are toggleable and have configurable quality presets.
+Rendering & UX
+- [x] Basic HUD and in-arena UI (`src/client/game/ui/GameUI.ts`)
+- [x] Zombie health bar UI (`src/client/game/ui/ZombieUI.ts`) — positioned and scale-compensated
+- [ ] Main menu, pause, and settings screens
+- [ ] Visual feedback (hit flashes, damage numbers, popups)
+- [ ] Post-processing / simple effects (bloom, vignette, tone mapping)
 
-5) Server & Multiplayer Baseline (Longer-term)
-	 - Deliverables: server skeleton, state synchronization plan, `ServerPanel` test UI
-	 - Subtasks:
-		 - Define simple server API routes (join, fetch state, submit purchase)
-		 - Implement an express-based server skeleton that returns initial game state
-		 - Add `ServerPanel` UI to connect, show latency and run test actions
-	 - Acceptance: client can connect and fetch state; server authoritatively validates purchases.
+3D Assets & Art pipeline
+- [x] Small test zombie GLB integrated (`src/client/public/models/test/zombie.glb`)
+- [ ] Final player model (rigged)
+- [ ] Final zombie model(s) (rigged + animations)
+- [ ] Arena / level geometry and props
+- [ ] Shop model (kiosk) and shop props
+- [ ] Weapon models and pick-ups
+- [ ] Bullet / projectile VFX and simple trails
+- [ ] Establish asset naming and publishing pipeline (where to store large assets / CDN)
 
-6) Polish & Release (Final)
-	 - Deliverables: CI checks, eslint/prettier rules, basic automated tests and release notes
-	 - Subtasks:
-		 - Add linting and formatting CI steps and pre-commit hooks
-		 - Add minimal unit tests and a smoke test for the server endpoints
-		 - Prepare a release build and a short changelog
-	 - Acceptance: passing CI, documented release procedure and basic tests in place.
+Audio
+- [ ] Design audio architecture (Music manager + SFX manager)
+- [ ] Collect / license background music
+- [ ] Implement SFX for player, weapons, zombies, shop interactions
+- [ ] Add audio mixing / volume controls in settings
 
-Notes
-- Prioritize Start UI and Audio early — they improve perceived quality rapidly.
-- Server work should be started early if you plan to persist progression or support multiplayer.
-- Performance-sensitive features should have quality knobs so lower-end devices can still run smoothly.
+Networking & Server
+- [ ] Server-side authoritative game loop (if multiplayer) — `src/server/*`
+- [ ] Player join / leave, matchmaking or room management
+- [ ] Server APIs for shop purchases and persistent player data
+- [ ] Anti-cheat and validation for critical actions (purchases, damage)
 
-Want it split into issues or checklists? I can convert each roadmap item into GitHub issues or a series of PR checklists next.
+Quality, testing & release
+- [ ] Automated tests for core systems (unit + small integration tests)
+- [ ] Playtesting checklists and bug triage process
+- [ ] Build pipeline: ensure `dist/client` contains only deployable assets (remove large dev artifacts before upload)
+- [ ] Release checklist and small deployment runbook (how to publish to Devvit)
+
+Tools & developer ergonomics
+- [ ] Editor setup guide (VSCode settings, recommended extensions)
+- [ ] Linting / formatting rules and pre-commit hooks
+- [ ] Asset import utilities and small editor scripts for common tasks
+
+Priorities / Suggested milestones
+1. Solid core loop: player movement, basic AI, damage, and HUD
+2. Shop + economy + weapons (playable loop)
+3. Art pass: player, zombie, arena
+4. Polish: audio, VFX, UI/UX
+5. Multiplayer and persistence (optional)
+
+How to contribute
+- Create a small, focused branch for the feature (e.g., `feature/shop-sfx`) and open a PR against `dev`.
+- Add tests for behavior when possible and update README or code comments describing new config keys or public APIs.
+
+If you'd like, I can convert this README TODO into individual issues or a project board with prioritized tickets.
