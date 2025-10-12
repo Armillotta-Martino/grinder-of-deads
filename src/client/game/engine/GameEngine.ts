@@ -237,6 +237,18 @@ export class GameEngine {
     this._updatePlayers(deltaTime);
     this._updateZombies(deltaTime);
     this._updateGameState(deltaTime);
+    this._updateAnimations(deltaTime);
+  }
+  
+  private _updateAnimations(deltaTime: number): void {
+        // advance shop animations if any (ShopInstance exposes update)
+    if (this._shop) {
+      try {
+        (this._shop as ShopInstance).update(deltaTime);
+      } catch (e) {
+        // ignore if update is not present at runtime
+      }
+    }
   }
 
   private _updatePlayers(_deltaTime: number): void {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Vector3 } from '../../../shared/types/game';
 import { Config } from '../config';
+import { loadGLTFAsync, fitToSize, centerOnFloor } from '../loaders/ModelLoader';
 
 export class ShopInstance {
   private _mesh: THREE.Object3D;
@@ -17,90 +18,79 @@ export class ShopInstance {
   }
   set position(p: Vector3) {
     this._position = p;
+    this.mesh.position.set(p.x, p.y, p.z);
   }
 
   // Cube dimensions chosen to be clearly visible in the arena
   private _cubeSize = Config.SHOP_CUBE_SIZE;
-  private _baseGeo = new THREE.BoxGeometry(this._cubeSize, this._cubeSize, this._cubeSize);
-  private _baseMat = Config.SHOP_CUBE_MATERIAL
+  private _geometry = new THREE.BoxGeometry(this._cubeSize, this._cubeSize, this._cubeSize);
+  private _material = Config.SHOP_CUBE_MATERIAL;
+  // Optional mixer if model includes animations
+  private _mixer?: THREE.AnimationMixer | undefined;
 
-
-  constructor(scene: THREE.Scene, position: Vector3 = { x: 0, y: 0, z: 0 }, size: Vector3 | undefined = undefined) {
+  constructor(
+    scene: THREE.Scene,
+    position: Vector3 = { x: 0, y: 0, z: 0 },
+    size: Vector3 | undefined = undefined
+  ) {
     this._position = position;
 
     if (size)
-      this._baseGeo = new THREE.BoxGeometry(
+      this._geometry = new THREE.BoxGeometry(
         size.x > 0 ? size.x : this._cubeSize,
         size.y > 0 ? size.y : this._cubeSize,
         size.z > 0 ? size.z : this._cubeSize
       );
 
-    // Visual: a yellow cube as the shop with a small 'SHOP' canvas on the front face
-    const group = new THREE.Group();
-    group.name = 'shop_instance';
+    // Create a simple placeholder mesh synchronously so callers can attach colliders
+    const placeholder = new THREE.Mesh(this._geometry, this._material);
+    placeholder.position.set(this._position.x, this._position.y, this._position.z);
+    placeholder.name = `shop_instance`;
+    placeholder.castShadow = true;
+    placeholder.receiveShadow = true;
+    this._mesh = placeholder;
+    scene.add(this._mesh);
 
-    const base = new THREE.Mesh(this._baseGeo, this._baseMat);
-    // center cube on top of ground (y = half height)
-    base.position.set(0, this._baseGeo.parameters.height / 2, 0);
-    base.castShadow = true;
-    base.receiveShadow = true;
-    group.add(base);
+    // Try to load a more detailed shop model asynchronously. If it succeeds,
+    // replace the placeholder with the loaded group. Keep the placeholder in
+    // place until the model is ready so colliders remain valid.
+    loadGLTFAsync('/models/test/shop.glb')
+      .then(({ group, mixer }) => {
+        try {
+          // Position and scale the loaded group to match expectations
+          centerOnFloor(group);
+          fitToSize(group, 1);
 
-    // small front-facing sign using canvas texture mapped to a plane slightly in front of the cube
-    const canvas = document.createElement('canvas');
-    canvas.width = Config.SHOP_CANVAS_WIDTH;
-    canvas.height = Config.SHOP_CANVAS_HEIGHT;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      // background matches cube but darker for contrast
-      ctx.fillStyle = '#222';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.font = '36px sans-serif';
-      ctx.fillStyle = '#ffeb99';
-      ctx.textAlign = 'center';
-      ctx.fillText('SHOP', canvas.width / 2, 78);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    const spriteMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide });
-    const spriteGeo = new THREE.PlaneGeometry(this._baseGeo.parameters.width * 0.9, this._baseGeo.parameters.height * 0.45);
+          // Replace placeholder in the scene
+          const parent = placeholder.parent;
+          if (parent) {
+            // preserve world transform of placeholder
+            group.position.copy(placeholder.position);
+            group.rotation.copy(placeholder.rotation);
+            group.name = placeholder.name;
+            parent.add(group);
+            parent.remove(placeholder);
+          }
 
-    // Helper to create a sign at given position and rotation
-    // This creates signs on all four sides of the cube
-    const addSign = (pos: { x: number; y: number; z: number }, rotY: number ) => {
-      const s = new THREE.Mesh(spriteGeo, spriteMat);
-      s.position.set(pos.x, pos.y, pos.z);
-      s.rotation.y = rotY;
-      group.add(s);
-    };
+          this._mesh = group;
+          this._mixer = mixer;
+        } catch (e) {
+          // If anything goes wrong, keep the placeholder and continue.
+          console.error('[ZombieInstance] failed to apply loaded model', e);
+        }
+      })
+      .catch((err) => {
+        // Keep placeholder on error; log for debugging
+        console.warn('[ZombieInstance] model load failed, using placeholder', err);
+      });
+  }
 
-    const halfW = this._baseGeo.parameters.width / 2;
-    const halfH = this._baseGeo.parameters.height / 2;
-    const halfD = this._baseGeo.parameters.depth / 2;
-
-    // center height for all signs
-    const signY = halfH;
-
-    // Front (+Z)
-    addSign({ x: 0, y: signY, z: halfD + 0.01 }, 0);
-    // Back (-Z) - rotate 180 degrees so text faces outward
-    addSign({ x: 0, y: signY, z: -halfD - 0.01 }, Math.PI);
-    // Right (+X) - rotate to face +X
-    addSign({ x: halfW + 0.01, y: signY, z: 0 }, -Math.PI / 2);
-    // Left (-X) - rotate to face -X
-    addSign({ x: -halfW - 0.01, y: signY, z: 0 }, Math.PI / 2);
-
-    group.position.set(this._position.x, this._position.y, this._position.z);
-    scene.add(group);
-
-    this._mesh = group;
+  // Advance animations if present
+  public update(delta: number) {
+    if (this._mixer) this._mixer.update(delta);
   }
 
   public getMesh(): THREE.Object3D {
     return this.mesh;
-  }
-
-  public setPosition(p: Vector3) {
-    this.position = p;
-    this.mesh.position.set(p.x, p.y, p.z);
   }
 }

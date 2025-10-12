@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Zombie } from '../../../shared/types/game';
 import { ZombieUI } from '../ui/ZombieUI';
 import { Config } from '../config';
+import { loadGLTFAsync, centerOnFloor, fitToSize } from '../loaders/ModelLoader';
 
 /**
  * ZombieInstance
@@ -20,7 +21,7 @@ export class ZombieInstance {
   }
 
   /* Physics */
-  private _mesh: THREE.Mesh;
+  private _mesh: THREE.Object3D;
   private _geometry: THREE.BoxGeometry = Config.ZOMBIE_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.ZOMBIE_DEFAULT_MATERIAL;
 
@@ -34,22 +35,64 @@ export class ZombieInstance {
   // Visibility timeout for health bar
   private _hpVisibleUntil: number = 0;
 
+  // Optional mixer for animated models
+  private _mixer?: THREE.AnimationMixer | undefined;
+
   constructor(zombie: Zombie, scene: THREE.Scene) {
     this._zombie = zombie;
     this._health = zombie.health;
     this._prevHealth = this._health;
 
-    this._mesh = new THREE.Mesh(this._geometry, this._material);
-    this._mesh.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
-    this._mesh.name = `zombie_${zombie.id}`;
-    this._mesh.castShadow = true;
-    this._mesh.receiveShadow = true;
-
+    // Create a simple placeholder mesh synchronously so callers can attach colliders
+    const placeholder = new THREE.Mesh(this._geometry, this._material);
+    placeholder.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
+    placeholder.name = `zombie_${zombie.id}`;
+    placeholder.castShadow = true;
+    placeholder.receiveShadow = true;
+    this._mesh = placeholder;
     scene.add(this._mesh);
 
     // Use the ZombieUI helper to create and attach the health bar group
     this._hpUI = new ZombieUI(Config.ZOMBIE_UI_BAR_WIDTH, Config.ZOMBIE_UI_BAR_HEIGHT, Config.ZOMBIE_UI_BAR_DEPTH);
     this._hpUI.attachTo(this._mesh);
+
+    // Try to load a more detailed zombie model asynchronously. If it succeeds,
+    // replace the placeholder with the loaded group. Keep the placeholder in
+    // place until the model is ready so colliders remain valid.
+    loadGLTFAsync('/models/test/zombie.glb')
+      .then(({ group, mixer }) => {
+        try {
+          // Position and scale the loaded group to match expectations
+          centerOnFloor(group);
+          fitToSize(group, 1);
+
+          // Replace placeholder in the scene
+          const parent = placeholder.parent;
+          if (parent) {
+            // preserve world transform of placeholder
+            group.position.copy(placeholder.position);
+            group.rotation.copy(placeholder.rotation);
+            group.name = placeholder.name;
+            parent.add(group);
+            parent.remove(placeholder);
+          }
+
+          this._mesh = group;
+          this._mixer = mixer;
+
+          // Re-attach UI to the new group
+          if (this._hpUI) {
+            this._hpUI.attachTo(this._mesh);
+          }
+        } catch (e) {
+          // If anything goes wrong, keep the placeholder and continue.
+          console.error('[ZombieInstance] failed to apply loaded model', e);
+        }
+      })
+      .catch((err) => {
+        // Keep placeholder on error; log for debugging
+        console.warn('[ZombieInstance] model load failed, using placeholder', err);
+      });
   }
 
   /**
@@ -84,7 +127,15 @@ export class ZombieInstance {
   /**
    * Compatibility helper: return the underlying mesh.
    */
-  public getMesh(): THREE.Mesh {
+  public getMesh(): THREE.Object3D {
     return this._mesh;
+  }
+
+  /**
+   * Advance animations when present. Game engine should call this each frame
+   * when updating instances that may have animations.
+   */
+  public update(delta: number): void {
+    if (this._mixer) this._mixer.update(delta);
   }
 }
