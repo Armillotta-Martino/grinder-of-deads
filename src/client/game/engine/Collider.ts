@@ -1,13 +1,27 @@
 import * as THREE from 'three';
+import { PlayerInstance } from '../instances/PlayerInstance';
 
 /**
  * Collider types supported by the lightweight collision helper.
  * 'sphere' uses a world-space radius, 'box' uses an axis-aligned half-size.
  */
-export enum ColliderType 
-{
+export enum ColliderType {
   SPHERE = 'sphere',
-  BOX = 'box'
+  BOX = 'box',
+}
+
+// Shared options used when attaching/creating colliders
+export interface ColliderOptions {
+  type?: ColliderType;
+  radius?: number;
+  halfSize?: THREE.Vector3;
+  offset?: THREE.Vector3;
+  isTrigger?: boolean;
+  isStatic?: boolean;
+  affectedByGravity?: boolean;
+  debug?: boolean;
+  getWorldPosition(): { x: number; y: number; z: number };
+  intersects(other: Collider): boolean;
 }
 
 let _idCounter = 1;
@@ -21,6 +35,12 @@ let _idCounter = 1;
  * conservative approximations (AABB) for performance and simplicity.
  */
 export class Collider {
+  // Here i put any to avoid to put all the classes that can use a collider
+  private _owner: any;
+  get owner(): any {
+    return this._owner;
+  }
+
   private _id!: string;
   get id(): string {
     return this._id;
@@ -77,7 +97,32 @@ export class Collider {
   set isTrigger(value: boolean) {
     this._isTrigger = value;
   }
-  
+
+  private _isStatic: boolean = false;
+  get isStatic(): boolean {
+    return this._isStatic;
+  }
+  set isStatic(value: boolean) {
+    this._isStatic = value;
+  }
+
+  private _affectedByGravity: boolean = false;
+  get affectedByGravity(): boolean {
+    return this._affectedByGravity;
+  }
+  set affectedByGravity(value: boolean) {
+    this._affectedByGravity = value;
+  }
+
+  // per-collider vertical velocity used if affectedByGravity is true
+  private _vy: number = 0;
+  get vy(): number {
+    return this._vy;
+  }
+  set vy(v: number) {
+    this._vy = v;
+  }
+
   // optional debug mesh kept as a child of the attached mesh
   private _debugMesh!: THREE.Mesh;
   get debugMesh(): THREE.Mesh | undefined {
@@ -87,14 +132,18 @@ export class Collider {
     this._debugMesh = value;
   }
 
-  constructor(mesh: THREE.Object3D, options?: { type?: ColliderType; radius?: number; halfSize?: THREE.Vector3; offset?: THREE.Vector3; isTrigger?: boolean }) {
-    this.id = `collider_${_idCounter++}`;
-    this.mesh = mesh;
+  constructor(mesh: THREE.Object3D, owner: any, options?: ColliderOptions) {
+    this._id = `collider_${_idCounter++}`;
+    this._mesh = mesh;
+    this._owner = owner;
     this.type = options?.type ?? ColliderType.SPHERE;
     if (options?.radius !== undefined) this.radius = options.radius;
     if (options?.halfSize) this.halfSize.copy(options.halfSize);
     if (options?.offset) this.offset.copy(options.offset);
     if (options?.isTrigger !== undefined) this._isTrigger = options.isTrigger;
+    if (options?.isStatic !== undefined) this._isStatic = options.isStatic;
+    if (options?.affectedByGravity !== undefined)
+      this._affectedByGravity = options.affectedByGravity;
   }
 
   /**
@@ -134,28 +183,56 @@ export class Collider {
     if (this.type === 'box' && other.type === 'box') {
       const aPos = this.getWorldPosition();
       const bPos = other.getWorldPosition();
-      const aMin = new THREE.Vector3(aPos.x - this.halfSize.x, aPos.y - this.halfSize.y, aPos.z - this.halfSize.z);
-      const aMax = new THREE.Vector3(aPos.x + this.halfSize.x, aPos.y + this.halfSize.y, aPos.z + this.halfSize.z);
-      const bMin = new THREE.Vector3(bPos.x - other.halfSize.x, bPos.y - other.halfSize.y, bPos.z - other.halfSize.z);
-      const bMax = new THREE.Vector3(bPos.x + other.halfSize.x, bPos.y + other.halfSize.y, bPos.z + other.halfSize.z);
+      const aMin = new THREE.Vector3(
+        aPos.x - this.halfSize.x,
+        aPos.y - this.halfSize.y,
+        aPos.z - this.halfSize.z
+      );
+      const aMax = new THREE.Vector3(
+        aPos.x + this.halfSize.x,
+        aPos.y + this.halfSize.y,
+        aPos.z + this.halfSize.z
+      );
+      const bMin = new THREE.Vector3(
+        bPos.x - other.halfSize.x,
+        bPos.y - other.halfSize.y,
+        bPos.z - other.halfSize.z
+      );
+      const bMax = new THREE.Vector3(
+        bPos.x + other.halfSize.x,
+        bPos.y + other.halfSize.y,
+        bPos.z + other.halfSize.z
+      );
 
-      return (aMin.x <= bMax.x && aMax.x >= bMin.x) &&
-             (aMin.y <= bMax.y && aMax.y >= bMin.y) &&
-             (aMin.z <= bMax.z && aMax.z >= bMin.z);
+      return (
+        aMin.x <= bMax.x &&
+        aMax.x >= bMin.x &&
+        aMin.y <= bMax.y &&
+        aMax.y >= bMin.y &&
+        aMin.z <= bMax.z &&
+        aMax.z >= bMin.z
+      );
     }
 
     // fallback (no intersection)
     return false;
   }
-
 }
 
 // Helper: sphere vs AABB (box) intersection in world-space
 function sphereIntersectsBox(sphere: Collider, box: Collider): boolean {
   const sPos = sphere.getWorldPosition();
   const bPos = box.getWorldPosition();
-  const min = new THREE.Vector3(bPos.x - box.halfSize.x, bPos.y - box.halfSize.y, bPos.z - box.halfSize.z);
-  const max = new THREE.Vector3(bPos.x + box.halfSize.x, bPos.y + box.halfSize.y, bPos.z + box.halfSize.z);
+  const min = new THREE.Vector3(
+    bPos.x - box.halfSize.x,
+    bPos.y - box.halfSize.y,
+    bPos.z - box.halfSize.z
+  );
+  const max = new THREE.Vector3(
+    bPos.x + box.halfSize.x,
+    bPos.y + box.halfSize.y,
+    bPos.z + box.halfSize.z
+  );
 
   // Clamp point
   const x = Math.max(min.x, Math.min(max.x, sPos.x));
@@ -177,7 +254,7 @@ function sphereIntersectsBox(sphere: Collider, box: Collider): boolean {
  */
 export class ColliderManager {
   private _colliders: Map<string, Collider> = new Map();
-  
+
   private _debugEnabled: boolean = false;
   get debugEnabled(): boolean {
     return this._debugEnabled;
@@ -194,8 +271,8 @@ export class ColliderManager {
   }
 
   // Attach a collider to a mesh and auto-register it; returns the collider
-  public attach(mesh: THREE.Object3D, options?: { type?: ColliderType; radius?: number; halfSize?: THREE.Vector3; offset?: THREE.Vector3; isTrigger?: boolean; debug?: boolean }): Collider {
-    const collider = new Collider(mesh, options);
+  public attach(mesh: THREE.Object3D, owner: any, options?: ColliderOptions): Collider {
+    const collider = new Collider(mesh, owner, options);
     this.add(collider);
     if (options?.debug || this._debugEnabled) {
       const debugMesh = this._createDebugMesh(collider);
@@ -217,7 +294,11 @@ export class ColliderManager {
       mesh = new THREE.Mesh(geo, mat);
       collider.mesh.add(mesh);
     } else {
-      const geo = new THREE.BoxGeometry(collider.halfSize.x * 2, collider.halfSize.y * 2, collider.halfSize.z * 2);
+      const geo = new THREE.BoxGeometry(
+        collider.halfSize.x * 2,
+        collider.halfSize.y * 2,
+        collider.halfSize.z * 2
+      );
       const mat = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true });
       mesh = new THREE.Mesh(geo, mat);
       collider.mesh.add(mesh);

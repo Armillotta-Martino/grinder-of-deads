@@ -5,8 +5,7 @@ import { GameUI } from './game/ui/GameUI';
 import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
 import { WeaponsManager } from './game/Weapons';
-import { colliderManager, ColliderType } from './game/engine/Collider';
-import { Config } from './game/config';
+import { colliderManager } from './game/engine/Collider';
 
 // Game setup
 const _canvas = document.getElementById('bg') as HTMLCanvasElement;
@@ -32,7 +31,7 @@ window.addEventListener('resize', () => {
 });
 
 // Initialize game systems
-const _gameEngine = new GameEngine(_scene, _camera, _renderer);
+const _gameEngine = GameEngine.getInstance(_scene, _camera, _renderer);
 
 // Toggle debug logs here
 setDebug(true);
@@ -41,7 +40,8 @@ setDebug(true);
 const _localPlayer: Player = {
   id: `player_${Date.now()}`,
   username: 'Player1',
-  position: { x: 0, y: 0, z: 0 },
+  // I put the player a bit above ground to avoid mesh under the floor
+  position: { x: 0, y: 3, z: 0 },
   rotation: { x: 0, y: 0, z: 0 },
   health: 100,
   maxHealth: 100,
@@ -69,19 +69,8 @@ const _playerController = new PlayerController(
   _playerInstance,
   _camera,
   _scene,
-  _gameUI,
-  _gameEngine
+  _gameUI
 );
-
-// Create (or reuse) a collider for the player's mesh. Use the instance.getMesh() reference.
-let _playerCollider = colliderManager.getByMesh(_playerInstance.getMesh());
-if (!_playerCollider) {
-  _playerCollider = colliderManager.attach(_playerInstance.getMesh(), {
-    type: ColliderType.SPHERE,
-    radius: 0.9,
-    isTrigger: false,
-  });
-}
 
 // Start the first wave
 setTimeout(() => {
@@ -105,100 +94,10 @@ function _gameLoop(): void {
   // Update UI
   _gameUI.update(_gameEngine.getGameState(), _localPlayer);
 
-  // Handle bullet-zombie collisions
-  _handleBulletCollisions();
-  // Handle zombie-player collisions / attacks
-  _handleZombieAttacks(deltaTime);
-
   // Check for game over
   if (_gameEngine.getGameState().gamePhase === GamePhase.GAME_OVER) {
     // Game over logic is handled by UI
   }
-}
-
-function _handleBulletCollisions(): void {
-  const bullets = _playerController.getBullets();
-  const gameState = _gameEngine.getGameState();
-
-  bullets.forEach((bullet) => {
-    const bulletData = bullet.userData;
-    const bulletPos = bullet.position;
-
-    gameState.zombies.forEach((zombie) => {
-      if (!zombie.isAlive) return;
-
-      const distance = Math.sqrt(
-        Math.pow(bulletPos.x - zombie.position.x, 2) + Math.pow(bulletPos.z - zombie.position.z, 2)
-      );
-
-      if (distance < 1) {
-        // Collision detected
-        // Damage zombie
-        zombie.health -= bulletData.damage;
-
-        // Remove bullet
-        _playerController.removeBullet(bullet);
-
-        // Update player stats
-        _localPlayer.damageDealt += bulletData.damage;
-
-        if (zombie.health <= 0) {
-          zombie.isAlive = false;
-          _localPlayer.kills = (_localPlayer.kills || 0) + Config.ONE_ZOMBIE_KILL_SCORE_INCREMENT;
-          _localPlayer.xp = (_localPlayer.xp || 0) + Config.ONE_ZOMBIE_KILL_XP_INCREMENT;
-          _localPlayer.coins = (_localPlayer.coins || 0) + Config.ONE_ZOMBIE_KILL_COIN_INCREMENT;
-
-          // Remove zombie mesh
-          const zombieMesh = _scene.getObjectByName(`zombie_${zombie.id}`) as THREE.Mesh;
-          if (zombieMesh) {
-            _scene.remove(zombieMesh);
-          }
-          // Remove collider for this zombie (search by mesh)
-          if (zombieMesh) {
-            const col = colliderManager.getByMesh(zombieMesh);
-            if (col) colliderManager.removeById(col.id);
-          }
-        }
-      }
-    });
-  });
-}
-
-// Track last attack timestamps per zombie so they respect a cooldown
-const _zombieLastAttack = new Map<string, number>();
-
-function _handleZombieAttacks(_deltaTime: number): void {
-  const now = performance.now();
-  // We'll use colliders to detect intersection
-  const attackCooldown = 1000; // ms between zombie attacks
-
-  const gameState = _gameEngine.getGameState();
-  // Map colliders to zombie IDs to avoid repeated scene lookups
-  const colliders = colliderManager.getAll();
-  colliders.forEach((col) => {
-    // We only care about sphere colliders that look like zombies (mesh name startsWith 'zombie_')
-    const mesh = col.mesh as THREE.Object3D;
-    if (!mesh || !mesh.name.startsWith('zombie_')) return;
-    const zombieId = mesh.name.replace('zombie_', '');
-    const zombie = gameState.zombies.find((z) => z.id === zombieId);
-    if (!zombie || !zombie.isAlive) return;
-
-    if (!_playerCollider) return;
-    if (col.intersects(_playerCollider)) {
-      const last = _zombieLastAttack.get(zombie.id) ?? 0;
-      if (now - last >= attackCooldown) {
-        const damage = zombie.damage ?? 5;
-        _zombieLastAttack.set(zombie.id, now);
-
-        // Apply damage using PlayerController API if available
-        if (typeof _playerController.takeDamage === 'function') {
-          _playerController.takeDamage(damage);
-        } else {
-          _localPlayer.health = Math.max(0, _localPlayer.health - damage);
-        }
-      }
-    }
-  });
 }
 
 // Start the game

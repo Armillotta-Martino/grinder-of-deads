@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Player } from '../../../shared/types/game';
-import { Collider } from '../engine/Collider';
+import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 import { WeaponInstance } from './WeaponInstance';
 import { WeaponsManager } from '../Weapons';
 import { Config } from '../config';
@@ -95,9 +95,6 @@ export class PlayerInstance {
   get camera(): THREE.PerspectiveCamera {
     return this._camera;
   }
-  set camera(cam: THREE.PerspectiveCamera) {
-    this._camera = cam;
-  }
 
   private _cameraSensitivity: number = Config.PLAYER_CAMERA_SENSITIVITY;
   get cameraSensitivity(): number {
@@ -124,20 +121,14 @@ export class PlayerInstance {
   }
 
   /* Physics */
-  private _collider?: Collider;
+  private _collider!: Collider;
   get collider(): Collider {
     return this._collider!;
-  }
-  set collider(col: Collider) {
-    this._collider = col;
   }
 
   private _mesh: THREE.Object3D;
   get mesh(): THREE.Object3D {
     return this._mesh;
-  }
-  set mesh(m: THREE.Object3D) {
-    this._mesh = m;
   }
 
   private _geometry: THREE.BoxGeometry = Config.PLAYER_DEFAULT_GEOMETRY;
@@ -145,6 +136,8 @@ export class PlayerInstance {
 
   // Optional mixer for animated models
   private _mixer?: THREE.AnimationMixer | undefined;
+
+  // Player gravity will be handled by the collider-based gravity system.
 
   /**
    * Constructor
@@ -165,10 +158,15 @@ export class PlayerInstance {
     this._mesh = placeholder;
     scene.add(this._mesh);
 
+    // Attach a collider to the player mesh and mark it affected by gravity
+    const base = Config.PLAYER_COLLIDER_OPTIONS;
+    const opt: ColliderOptions = { ...base, affectedByGravity: true };
+    this._collider = colliderManager.attach(this._mesh, this, opt);
+
     // Try to load a more detailed player model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
     // place until the model is ready so colliders remain valid.
-    loadGLTFAsync('/models/test/player.glb')
+    /*loadGLTFAsync('/models/test/player.glb')
       .then(({ group, mixer }) => {
         try {
           // Position and scale the loaded group to match expectations
@@ -190,13 +188,13 @@ export class PlayerInstance {
           this._mixer = mixer;
         } catch (e) {
           // If anything goes wrong, keep the placeholder and continue.
-          console.error('[ZombieInstance] failed to apply loaded model', e);
+          console.error('[PlayerInstance] failed to apply loaded model', e);
         }
       })
       .catch((err) => {
         // Keep placeholder on error; log for debugging
-        console.warn('[ZombieInstance] model load failed, using placeholder', err);
-      });
+        console.warn('[PlayerInstance] model load failed, using placeholder', err);
+      });*/
   }
 
   /**
@@ -226,6 +224,17 @@ export class PlayerInstance {
    * Remove mesh from the provided scene and free visual resources.
    */
   public destroy(scene: THREE.Scene): void {
+    try {
+      // remove collider if attached
+      if (this._collider) {
+        colliderManager.removeById(this._collider.id);
+      } else {
+        // fallback: remove by mesh reference
+        colliderManager.removeByMesh(this.mesh);
+      }
+    } catch (e) {
+      // ignore
+    }
     scene.remove(this.mesh);
   }
 }

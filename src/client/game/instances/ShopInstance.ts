@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Vector3 } from '../../../shared/types/game';
 import { Config } from '../config';
 import { loadGLTFAsync, fitToSize, centerOnFloor } from '../loaders/ModelLoader';
+import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 
 export class ShopInstance {
   private _mesh: THREE.Object3D;
@@ -19,6 +20,14 @@ export class ShopInstance {
   set position(p: Vector3) {
     this._position = p;
     this.mesh.position.set(p.x, p.y, p.z);
+  }
+
+  private _collider?: Collider;
+  get collider(): Collider {
+    return this._collider!;
+  }
+  set collider(col: Collider) {
+    this._collider = col;
   }
 
   // Cube dimensions chosen to be clearly visible in the arena
@@ -51,10 +60,13 @@ export class ShopInstance {
     this._mesh = placeholder;
     scene.add(this._mesh);
 
+    // Attach a collider to the player mesh
+    this._collider = colliderManager.attach(this._mesh, this, Config.SHOP_COLLIDER_OPTIONS as ColliderOptions);
+
     // Try to load a more detailed shop model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
     // place until the model is ready so colliders remain valid.
-    loadGLTFAsync('/models/test/shop.glb')
+    /*loadGLTFAsync('/models/test/shop.glb')
       .then(({ group, mixer }) => {
         try {
           // Position and scale the loaded group to match expectations
@@ -82,7 +94,7 @@ export class ShopInstance {
       .catch((err) => {
         // Keep placeholder on error; log for debugging
         console.warn('[ZombieInstance] model load failed, using placeholder', err);
-      });
+      });*/
   }
 
   // Advance animations if present

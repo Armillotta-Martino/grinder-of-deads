@@ -5,6 +5,7 @@ import { PlayerInstance } from './instances/PlayerInstance';
 import { colliderManager } from './engine/Collider';
 import { Config } from './config';
 import { ShopItem } from '../../shared/types/game';
+import { BulletInstance } from './instances/BulletInstance';
 
 /**
  * PlayerController
@@ -25,7 +26,6 @@ export class PlayerController {
   private _scene: THREE.Scene;
   private _keys: Set<string> = new Set();
   private _mousePosition: THREE.Vector2 = new THREE.Vector2();
-  private _bullets: THREE.Mesh[] = [];
   private _gameUI: GameUI;
 
   // Input state
@@ -144,10 +144,12 @@ export class PlayerController {
    * @param deltaTime - The time since the last update
    */
   public update(deltaTime: number): void {
+    // Update player movement based on input
     this._handleMovement(deltaTime);
-    this._handleShooting();
-    this._updateBullets(deltaTime);
+    // Update camera orientation and position
     this._updateCamera();
+
+    this._handleShooting();
     this._checkShopProximity();
   }
 
@@ -248,7 +250,7 @@ export class PlayerController {
       const result = this._instance.equippedWeapon.fire();
       if (result.success) {
         // spawn bullet with returned damage
-        this._shoot(result.damage);
+        this._shoot();
         dbg('shot fired', { ammo: this._instance.equippedWeapon.ammo });
       }
     } else {
@@ -281,60 +283,20 @@ export class PlayerController {
     }, this._instance.equippedWeapon.reloadTime * 1000);
   }
 
-  private _shoot(damageFromFire?: number): void {
-    // Create bullet
-    const bulletGeometry = Config.BULLET_GEOMETRY;
-    const bulletMaterial = Config.BULLET_MATERIAL;
-    const bullet = new THREE.Mesh(bulletGeometry, bulletMaterial);
+  private _shoot(): void {
+    // Create a BulletInstance class
+    const bullet =  new BulletInstance(
+      this._scene,
+      { x: this._instance.position.x, y: this._instance.position.y + 1, z: this._instance.position.z },
+      // TODO Add the weapon bullet size on the WeaponDefinition
+      0.1,
+      this._instance.equippedWeapon,
+    );
     dbg('bullet created');
 
-    // Position bullet at player mesh
-    bullet.position.copy(this._instance.mesh.position);
-    bullet.position.y += 1; // Slightly above player
-    dbg('bullet positioned', { x: bullet.position.x, y: bullet.position.y, z: bullet.position.z });
-
-    // Calculate bullet direction (towards mouse cursor)
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(this._mousePosition, this._instance.camera);
-
-    const direction = raycaster.ray.direction;
-    // We don't want the bullet to go up or down
-    direction.y = 0;
-    direction.normalize();
-
-    bullet.userData = {
-      direction: direction.clone(),
-      distance: 0,
-      damage:
-        typeof damageFromFire === 'number'
-          ? damageFromFire
-          : this._instance.equippedWeapon.calculateDamage(),
-      playerId: this._instance.id,
-    };
-
-    this._bullets.push(bullet);
-    this._scene.add(bullet); // Add to scene
-    dbg('bullet added to scene; bullets:', this._bullets.length);
-  }
-
-  private _updateBullets(deltaTime: number): void {
-    for (let i = this._bullets.length - 1; i >= 0; i--) {
-      const bullet = this._bullets[i]!;
-      const userData = bullet.userData;
-
-      // Move bullet
-      const moveDistance = this._instance.equippedWeapon.bulletSpeed * deltaTime;
-      bullet.position.add(userData.direction.clone().multiplyScalar(moveDistance));
-      userData.distance += moveDistance;
-      // dbg('bullet move', { d: userData.distance });
-
-      // Remove bullet if it's traveled too far
-      if (userData.distance > this._instance.equippedWeapon.bulletRange) {
-        this._scene.remove(bullet);
-        this._bullets.splice(i, 1);
-        dbg('bullet removed (max distance)', { bullets: this._bullets.length });
-      }
-    }
+    // Add to scene
+    this._scene.add(bullet.mesh);
+    dbg('bullet added to scene');
   }
 
   private _updateCamera(): void {
@@ -366,24 +328,11 @@ export class PlayerController {
     this._instance.camera.lookAt(this._instance.position.x, lookAtY, this._instance.position.z);
     // Update the player rotation
     //this.player.rotation = new THREE.Vector3(0, this.camera.rotation.y, 0);
-    /*dbg('camera', {
+    dbg('camera', {
       x: this._instance.camera.position.x,
       y: this._instance.camera.position.y,
       z: this._instance.camera.position.z,
-    });*/
-  }
-
-  public getBullets(): THREE.Mesh[] {
-    return this._bullets;
-  }
-
-  public removeBullet(bullet: THREE.Mesh): void {
-    const index = this._bullets.indexOf(bullet);
-    if (index > -1) {
-      this._bullets.splice(index, 1);
-      this._scene.remove(bullet);
-      dbg('bullet removed (collision)');
-    }
+    });
   }
 
   public takeDamage(damage: number): void {
@@ -400,7 +349,8 @@ export class PlayerController {
 
   private _onPlayerDeath(): void {
     // Change player color to indicate death
-    const material = this._instance.mesh.material as THREE.MeshStandardMaterial;
+    const mesh = this._instance.mesh as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
     material.color.setHex(Config.PLAYER_DEATH_COLOR);
     material.emissive.setHex(Config.PLAYER_DEATH_EMISSION_COLOR);
   }

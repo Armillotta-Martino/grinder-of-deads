@@ -10,14 +10,17 @@ import {
   ZombieMutation,
 } from '../../../shared/types/game';
 import { dbg } from '../../../shared/debug';
-import { colliderManager } from './Collider';
+import { colliderManager, Collider } from './Collider';
 import { PlayerInstance } from '../instances/PlayerInstance';
 import { ZombieInstance } from '../instances/ZombieInstance';
+import { BulletInstance } from '../instances/BulletInstance';
 import { ArenaInstance } from '../instances/ArenaInstance';
 import { ShopInstance } from '../instances/ShopInstance';
 import { Config } from '../config';
 
 export class GameEngine {
+  private static _instance: GameEngine;
+
   private _scene: THREE.Scene;
   private _camera: THREE.PerspectiveCamera;
   private _renderer: THREE.WebGLRenderer;
@@ -25,6 +28,7 @@ export class GameEngine {
 
   private _players: Map<string, PlayerInstance> = new Map();
   private _zombies: Map<string, ZombieInstance> = new Map();
+  private _bullets: Set<BulletInstance> = new Set();
   private _shop?: ShopInstance;
 
   private _lastUpdateTime: number = 0;
@@ -42,10 +46,16 @@ export class GameEngine {
     new ArenaInstance(this._scene, Config.ARENA_SIZE);
     // create shop instance in the center of the arena
     this._shop = new ShopInstance(this._scene, Config.SHOP_POSITION);
-    // attach a trigger collider for proximity checks
-    colliderManager.attach(this._shop.getMesh(), Config.SHOP_COLLIDER_OPTIONS);
 
     this._setupLighting();
+  }
+
+  public addBullet(bullet: BulletInstance): void {
+    this._bullets.add(bullet);
+  }
+
+  public removeBullet(bullet: BulletInstance): void {
+    this._bullets.delete(bullet);
   }
 
   public getShopInstance(): ShopInstance | undefined {
@@ -90,8 +100,6 @@ export class GameEngine {
     // TODO Not used now. I will use it in the future
     const instance = new PlayerInstance(player, this._scene);
     this._players.set(player.id, instance);
-    // Attach collider to player mesh
-    colliderManager.attach(instance.getMesh(), Config.PLAYER_COLLIDER_OPTIONS);
   }
 
   public spawnZombie(zombie: Zombie): void {
@@ -104,7 +112,6 @@ export class GameEngine {
     // TODO Not used now. I will use it in the future
     const instance = new ZombieInstance(zombie, this._scene);
     this._zombies.set(zombie.id, instance);
-    colliderManager.attach(instance.getMesh(), Config.ZOMBIE_COLLIDER_OPTIONS);
   }
 
   public startWave(waveNumber: number): void {
@@ -155,12 +162,10 @@ export class GameEngine {
       currentWave.zombieTypes[Math.floor(Math.random() * currentWave.zombieTypes.length)];
     const mutations = this._getRandomMutations(currentWave.mutations);
 
-    const spawnPosition = this._getRandomSpawnPosition();
-
     const zombie: Zombie = {
       id: `zombie_${Date.now()}_${Math.random()}`,
       type: zombieType ?? ZombieType.BASIC,
-      position: spawnPosition,
+      position: this._getRandomSpawnPosition(),
       rotation: { x: 0, y: 0, z: 0 },
       health: this._getZombieHealth(zombieType ?? ZombieType.BASIC, mutations),
       maxHealth: this._getZombieHealth(zombieType ?? ZombieType.BASIC, mutations),
@@ -176,13 +181,21 @@ export class GameEngine {
   }
 
   private _getRandomSpawnPosition(): Vector3 {
+    // Spawn on the arena border (inside) so zombies can enter the arena
+    // Use the configured arena size and place the spawn point at the edge
+    // with a small inward margin to avoid being exactly on geometry.
+    const halfArena = Config.ARENA_SIZE / 2;
+    const margin = 0.5; // units inside the wall; tweak if needed
     const angle = Math.random() * Math.PI * 2;
-    const distance = Config.ZOMBIE_SPAWN_DISTANCE + Math.random() * 10;
+    const radius = Math.max(0, halfArena - margin);
+
+    // Spawn height (above ground)
+    const spawnHeight = Config.ZOMBIE_SPAWN_HEIGHT;
 
     return {
-      x: Math.cos(angle) * distance,
-      y: 0,
-      z: Math.sin(angle) * distance,
+      x: Math.cos(angle) * radius,
+      y: spawnHeight,
+      z: Math.sin(angle) * radius,
     };
   }
 
@@ -234,14 +247,251 @@ export class GameEngine {
   }
 
   public update(deltaTime: number): void {
+    // Apply gravity first so vertical positions are up-to-date
+    this._applyGravity(deltaTime);
+
     this._updatePlayers(deltaTime);
+    this._updateBullets(deltaTime);
     this._updateZombies(deltaTime);
     this._updateGameState(deltaTime);
     this._updateAnimations(deltaTime);
+    // Perform collision resolution to prevent overlap
+    this._resolveCollisions();
   }
-  
+
+  private _applyGravity(deltaTime: number): void {
+    // Apply gravity only to colliders that opted in (affectedByGravity)
+    const all = colliderManager.getAll();
+    for (const col of all) {
+      if (!col) continue;
+      if (!col.affectedByGravity) continue;
+      if (col.isStatic) continue;
+      if (col.isTrigger) continue;
+
+      // integrate vertical velocity (per-collider)
+      let vy = col.vy;
+      vy += Config.GRAVITY * deltaTime;
+      if (vy < Config.TERMINAL_VELOCITY) vy = Config.TERMINAL_VELOCITY;
+      col.vy = vy;
+
+      // apply vertical movement to attached mesh
+      try {
+        const mesh = col.mesh as THREE.Object3D;
+        mesh.position.y += vy * deltaTime;
+
+        // clamp to ground
+        if (mesh.position.y <= Config.GROUND_Y) {
+          mesh.position.y = Config.GROUND_Y;
+          col.vy = 0;
+        }
+
+        // sync into game state if this mesh belongs to a player or zombie
+        const playerEntry = Array.from(this._players.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        if (playerEntry) {
+          const pid = playerEntry[0];
+          const player = this._gameState.players.find((p) => p.id === pid);
+          if (player) player.position.y = mesh.position.y;
+        }
+
+        const zombieEntry = Array.from(this._zombies.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        if (zombieEntry) {
+          const zid = zombieEntry[0];
+          const zombie = this._gameState.zombies.find((z) => z.id === zid);
+          if (zombie) zombie.position.y = mesh.position.y;
+        }
+      } catch (e) {
+        // ignore gravity errors per-collider
+      }
+    }
+  }
+
+  /**
+   * Iterate registered colliders and apply a simple positional separation
+   * so non-trigger, non-static colliders do not overlap. This is a
+   * conservative, per-frame correction suitable for lightweight arcade
+   * physics in this project.
+   */
+  private _resolveCollisions(): void {
+    const all = colliderManager.getAll();
+    // naive O(n^2) pair check; acceptable for small numbers of colliders
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j];
+
+        if (!a || !b) continue;
+
+        // ignore triggers
+        if (a.isTrigger || b.isTrigger) continue;
+
+        // if no intersection, continue
+        if (!a.intersects(b)) continue;
+
+        // compute a minimum translation vector (mtv) that will separate a and b
+        const mtv = this._computeMTV(a, b);
+        if (!mtv) continue;
+
+        // determine which object(s) are movable
+        const aStatic = a.isStatic;
+        const bStatic = b.isStatic;
+
+        // if both static, skip
+        if (aStatic && bStatic) continue;
+
+        // Move dynamic objects along mtv. If both movable, split the correction.
+        if (!aStatic && !bStatic) {
+          // move each half the mtv in opposite directions
+          const half = mtv.clone().multiplyScalar(0.5);
+          this._translateCollider(a, half);
+          this._translateCollider(b, half.clone().multiplyScalar(-1));
+        } else if (!aStatic) {
+          this._translateCollider(a, mtv);
+        } else if (!bStatic) {
+          this._translateCollider(b, mtv.clone().multiplyScalar(-1));
+        }
+      }
+    }
+  }
+
+  // Compute a conservative minimum translation vector in world-space that will
+  // separate collider a from collider b. Returns a THREE.Vector3 pointing from
+  // a -> b that should be added to a to move it out of penetration. For
+  // simplicity this supports sphere-sphere and AABB overlaps (box approximated
+  // in world-space using halfSize).
+  private _computeMTV(a: Collider, b: Collider): THREE.Vector3 | null {
+    // sphere-sphere
+    if (a.type === 'sphere' && b.type === 'sphere') {
+      const pa = a.getWorldPosition();
+      const pb = b.getWorldPosition();
+      const dx = pa.x - pb.x;
+      const dy = pa.y - pb.y;
+      const dz = pa.z - pb.z;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.0001;
+      const overlap = a.radius + b.radius - dist;
+      if (overlap <= 0) return null;
+      // push a away from b along the normalized vector
+      return new THREE.Vector3((dx / dist) * overlap, (dy / dist) * overlap, (dz / dist) * overlap);
+    }
+
+    // sphere-box (treat box as AABB)
+    if (a.type === 'sphere' && b.type === 'box') {
+      // find closest point on box to sphere center
+      const s = a.getWorldPosition();
+      const bp = b.getWorldPosition();
+      const min = new THREE.Vector3(bp.x - b.halfSize.x, bp.y - b.halfSize.y, bp.z - b.halfSize.z);
+      const max = new THREE.Vector3(bp.x + b.halfSize.x, bp.y + b.halfSize.y, bp.z + b.halfSize.z);
+      const closest = new THREE.Vector3(
+        Math.max(min.x, Math.min(max.x, s.x)),
+        Math.max(min.y, Math.min(max.y, s.y)),
+        Math.max(min.z, Math.min(max.z, s.z))
+      );
+      const dx = s.x - closest.x;
+      const dy = s.y - closest.y;
+      const dz = s.z - closest.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq === 0) {
+        // sphere center is inside box; push out along the largest penetration axis
+        const center = bp;
+        const overlapX = b.halfSize.x - Math.abs(s.x - center.x);
+        const overlapY = b.halfSize.y - Math.abs(s.y - center.y);
+        const overlapZ = b.halfSize.z - Math.abs(s.z - center.z);
+        // pick smallest absolute overlap to move out
+        const minOverlap = Math.min(overlapX, overlapY, overlapZ);
+        if (minOverlap <= 0) return null;
+        if (minOverlap === overlapX)
+          return new THREE.Vector3((s.x > center.x ? 1 : -1) * overlapX, 0, 0);
+        if (minOverlap === overlapY)
+          return new THREE.Vector3(0, (s.y > center.y ? 1 : -1) * overlapY, 0);
+        return new THREE.Vector3(0, 0, (s.z > center.z ? 1 : -1) * overlapZ);
+      }
+      const dist = Math.sqrt(distSq);
+      const overlap = a.radius - dist;
+      if (overlap <= 0) return null;
+      return new THREE.Vector3((dx / dist) * overlap, (dy / dist) * overlap, (dz / dist) * overlap);
+    }
+
+    // box-sphere: reverse and compute, then invert
+    if (a.type === 'box' && b.type === 'sphere') {
+      const mtv = this._computeMTV(b, a);
+      if (!mtv) return null;
+      return mtv.multiplyScalar(-1);
+    }
+
+    // box-box AABB overlap: compute overlap on each axis and move along smallest axis
+    if (a.type === 'box' && b.type === 'box') {
+      const ap = a.getWorldPosition();
+      const bp = b.getWorldPosition();
+      const aMin = new THREE.Vector3(ap.x - a.halfSize.x, ap.y - a.halfSize.y, ap.z - a.halfSize.z);
+      const aMax = new THREE.Vector3(ap.x + a.halfSize.x, ap.y + a.halfSize.y, ap.z + a.halfSize.z);
+      const bMin = new THREE.Vector3(bp.x - b.halfSize.x, bp.y - b.halfSize.y, bp.z - b.halfSize.z);
+      const bMax = new THREE.Vector3(bp.x + b.halfSize.x, bp.y + b.halfSize.y, bp.z + b.halfSize.z);
+
+      const overlapX = Math.min(aMax.x, bMax.x) - Math.max(aMin.x, bMin.x);
+      const overlapY = Math.min(aMax.y, bMax.y) - Math.max(aMin.y, bMin.y);
+      const overlapZ = Math.min(aMax.z, bMax.z) - Math.max(aMin.z, bMin.z);
+      if (overlapX <= 0 || overlapY <= 0 || overlapZ <= 0) return null;
+      // move along the smallest overlap axis
+      if (overlapX <= overlapY && overlapX <= overlapZ) {
+        // direction from a to b on x
+        const dir = ap.x < bp.x ? -1 : 1;
+        return new THREE.Vector3(dir * overlapX, 0, 0);
+      }
+      if (overlapY <= overlapX && overlapY <= overlapZ) {
+        const dir = ap.y < bp.y ? -1 : 1;
+        return new THREE.Vector3(0, dir * overlapY, 0);
+      }
+      const dir = ap.z < bp.z ? -1 : 1;
+      return new THREE.Vector3(0, 0, dir * overlapZ);
+    }
+
+    return null;
+  }
+
+  // Translate the collider's attached mesh by the given world-space vector.
+  private _translateCollider(collider: Collider, v: THREE.Vector3): void {
+    if (!collider || !collider.mesh) return;
+
+    // If collider is attached to a PlayerInstance or ZombieInstance, update
+    // their authoritative state (GameState) if present; otherwise just move the mesh.
+    try {
+      const mesh = collider.mesh as THREE.Object3D;
+      mesh.position.add(v);
+
+      // Try to sync with game state players/zombies if possible
+      // Players: find matching player by matching mesh reference
+      const playerEntry = Array.from(this._players.entries()).find(
+        ([, inst]) => inst.getMesh() === mesh
+      );
+      if (playerEntry) {
+        const pid = playerEntry[0];
+        const player = this._gameState.players.find((p) => p.id === pid);
+        if (player) {
+          player.position.x = mesh.position.x;
+          player.position.y = mesh.position.y;
+          player.position.z = mesh.position.z;
+        }
+      }
+
+      // Zombies: do the same
+      const zombieEntry = Array.from(this._zombies.entries()).find(
+        ([, inst]) => inst.getMesh() === mesh
+      );
+      if (zombieEntry) {
+        const zid = zombieEntry[0];
+        const zombie = this._gameState.zombies.find((z) => z.id === zid);
+        if (zombie) {
+          zombie.position.x = mesh.position.x;
+          zombie.position.y = mesh.position.y;
+          zombie.position.z = mesh.position.z;
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
   private _updateAnimations(deltaTime: number): void {
-        // advance shop animations if any (ShopInstance exposes update)
+    // advance shop animations if any (ShopInstance exposes update)
     if (this._shop) {
       try {
         (this._shop as ShopInstance).update(deltaTime);
@@ -259,6 +509,18 @@ export class GameEngine {
         entity.updateFromState();
       }
     });
+  }
+
+  private _updateBullets(deltaTime: number): void {
+    // Iterate a copy to allow bullets to remove themselves during update
+    const bullets = Array.from(this._bullets.values());
+    for (const b of bullets) {
+      try {
+        b.update(deltaTime);
+      } catch (e) {
+        // swallow bullet update errors to avoid breaking game loop
+      }
+    }
   }
 
   private _updateZombies(deltaTime: number): void {
@@ -391,6 +653,27 @@ export class GameEngine {
 
   public getGameState(): GameState {
     return this._gameState;
+  }
+
+  /**
+   * Get the singleton instance of the GameEngine
+   * @param scene - The Three.js scene
+   * @param camera - The Three.js camera
+   * @param renderer - The Three.js renderer
+   * @returns The singleton instance of the GameEngine
+   */
+  public static getInstance(
+    scene?: THREE.Scene,
+    camera?: THREE.PerspectiveCamera,
+    renderer?: THREE.WebGLRenderer
+  ): GameEngine {
+    if (!GameEngine._instance) {
+      if (!scene || !camera || !renderer) {
+        throw new Error('GameEngine not initialized: scene, camera and renderer must be provided on first getInstance() call');
+      }
+      GameEngine._instance = new GameEngine(scene, camera, renderer);
+    }
+    return GameEngine._instance;
   }
 
   /**

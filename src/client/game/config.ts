@@ -8,10 +8,9 @@ import {
   ZombieMutation,
   ZombieType,
 } from '../../shared/types/game';
-import { ColliderType } from './engine/Collider';
+import { ColliderType, ColliderOptions } from './engine/Collider';
 
 export class Config {
-  
   public static readonly INITIAL_GAME_STATE = {
     gameId: `game_${Date.now()}`,
     players: [],
@@ -38,6 +37,18 @@ export class Config {
     },
   };
 
+  //#region Physics
+
+  // Ground / physics
+  // Y coordinate of the ground (entities stand at y = 0 by default)
+  public static readonly GROUND_Y = 0;
+  // Gravity acceleration (units per second squared). Negative value.
+  public static readonly GRAVITY = -9.81;
+  // Maximum downward velocity (terminal velocity)
+  public static readonly TERMINAL_VELOCITY = -50;
+  
+  //#endregion
+
   //#region Arena
   public static readonly ARENA_SIZE = 50;
   public static readonly ARENA_WALL_HEIGHT = 3;
@@ -54,10 +65,11 @@ export class Config {
   //#endregion
 
   //#region Zombie
-  public static readonly ZOMBIE_SPAWN_DISTANCE = 30;
   public static readonly ZOMBIE_COLLIDER_OPTIONS = { type: ColliderType.SPHERE, radius: 0.6 };
 
   public static readonly ZOMBIE_SPAWN_INTERVAL_MS = 1000;
+
+  public static readonly ZOMBIE_SPAWN_HEIGHT = 1;
 
   public static readonly ZOMBIE_DEFAULT_GEOMETRY = new THREE.BoxGeometry(1, 1.5, 1);
   public static readonly ZOMBIE_DEFAULT_MATERIAL = new THREE.MeshStandardMaterial({
@@ -162,7 +174,7 @@ export class Config {
   //#endregion
 
   //#region Player
-  public static readonly PLAYER_COLLIDER_OPTIONS = { type: ColliderType.SPHERE, radius: 0.9 };
+  public static readonly PLAYER_COLLIDER_OPTIONS = { type: ColliderType.SPHERE, radius: 0.9 } as ColliderOptions;
 
   public static readonly PLAYER_DEFAULT_MIN_CAMERA_ANGLE_Y = -Math.PI / 4; // -45 degrees
   public static readonly PLAYER_DEFAULT_MAX_CAMERA_ANGLE_Y = Math.PI / 3; // 60 degrees
@@ -288,5 +300,6 @@ export class Config {
   //#region Bullets
   public static readonly BULLET_GEOMETRY = new THREE.SphereGeometry(0.1, 8, 8);
   public static readonly BULLET_MATERIAL = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+  
   //#endregion
 }

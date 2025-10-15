@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Zombie } from '../../../shared/types/game';
 import { ZombieUI } from '../ui/ZombieUI';
 import { Config } from '../config';
-import { loadGLTFAsync, centerOnFloor, fitToSize } from '../loaders/ModelLoader';
+import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
+import { PlayerInstance } from './PlayerInstance';
+import { GameEngine } from '../engine/GameEngine';
 
 /**
  * ZombieInstance
@@ -25,6 +27,14 @@ export class ZombieInstance {
   private _geometry: THREE.BoxGeometry = Config.ZOMBIE_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.ZOMBIE_DEFAULT_MATERIAL;
 
+  private _collider?: Collider;
+  get collider(): Collider {
+    return this._collider!;
+  }
+  set collider(col: Collider) {
+    this._collider = col;
+  }
+
   /* UI */
   private _hpUI?: ZombieUI;
 
@@ -37,6 +47,12 @@ export class ZombieInstance {
 
   // Optional mixer for animated models
   private _mixer?: THREE.AnimationMixer | undefined;
+
+  // ms between attacks
+  private _attackCooldown: number = 1000;
+  private _lastAttackTime: number = 0;
+
+  // Gravity is handled by collider-based gravity; per-collider vy is stored on Collider.
 
   constructor(zombie: Zombie, scene: THREE.Scene) {
     this._zombie = zombie;
@@ -52,14 +68,23 @@ export class ZombieInstance {
     this._mesh = placeholder;
     scene.add(this._mesh);
 
+    // Attach a collider to the zombie mesh and mark it affected by gravity
+    const base = Config.ZOMBIE_COLLIDER_OPTIONS;
+    const opt: ColliderOptions = { ...base, affectedByGravity: true } as ColliderOptions;
+    this._collider = colliderManager.attach(this._mesh, this, opt);
+
     // Use the ZombieUI helper to create and attach the health bar group
-    this._hpUI = new ZombieUI(Config.ZOMBIE_UI_BAR_WIDTH, Config.ZOMBIE_UI_BAR_HEIGHT, Config.ZOMBIE_UI_BAR_DEPTH);
+    this._hpUI = new ZombieUI(
+      Config.ZOMBIE_UI_BAR_WIDTH,
+      Config.ZOMBIE_UI_BAR_HEIGHT,
+      Config.ZOMBIE_UI_BAR_DEPTH
+    );
     this._hpUI.attachTo(this._mesh);
 
     // Try to load a more detailed zombie model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
     // place until the model is ready so colliders remain valid.
-    loadGLTFAsync('/models/test/zombie.glb')
+    /*loadGLTFAsync('/models/test/zombie.glb')
       .then(({ group, mixer }) => {
         try {
           // Position and scale the loaded group to match expectations
@@ -92,7 +117,7 @@ export class ZombieInstance {
       .catch((err) => {
         // Keep placeholder on error; log for debugging
         console.warn('[ZombieInstance] model load failed, using placeholder', err);
-      });
+      });*/
   }
 
   /**
@@ -105,7 +130,8 @@ export class ZombieInstance {
     if (this._hpUI) {
       const now = performance.now();
       const hp = Math.max(0, Math.min(this.zombie.health, this.zombie.maxHealth || 1));
-      const ratio = this.zombie.maxHealth && this.zombie.maxHealth > 0 ? hp / this.zombie.maxHealth : 0;
+      const ratio =
+        this.zombie.maxHealth && this.zombie.maxHealth > 0 ? hp / this.zombie.maxHealth : 0;
 
       // If health decreased, show the bar for 2 seconds
       if (hp < this._prevHealth) {
@@ -117,6 +143,27 @@ export class ZombieInstance {
       if (camera) this._hpUI.faceCamera(camera, this._mesh);
 
       this._prevHealth = hp;
+    }
+  }
+
+  public attack(playerInstance: PlayerInstance): void {
+    const now = performance.now();
+    const last = this._lastAttackTime;
+    const attackCooldown = this._attackCooldown;
+
+    if (now - last >= attackCooldown) {
+      const damage = this.zombie.damage ?? 5;
+      this._lastAttackTime = now;
+
+      // Apply damage directly to the PlayerInstance state
+      try {
+        // reduce health and mark dead if necessary
+        const newHealth = Math.max(0, playerInstance.health - damage);
+        playerInstance.health = newHealth;
+        if (newHealth <= 0) playerInstance.isAlive = false;
+      } catch (e) {
+        // defensive: ignore if player instance cannot be damaged
+      }
     }
   }
 
@@ -137,5 +184,17 @@ export class ZombieInstance {
    */
   public update(delta: number): void {
     if (this._mixer) this._mixer.update(delta);
+
+    const gameEngineInstance = GameEngine.getInstance();
+    const gameState = gameEngineInstance.getGameState();
+    // Check collision with each alive player
+    for (const p of gameState.players) {
+      if (!p.isAlive) continue;
+      const pInst = gameEngineInstance.getPlayerInstance(p.id);
+      if (!pInst) continue;
+      if (this.collider.intersects(pInst.collider)) {
+        this.attack(pInst);
+      }
+    }
   }
 }

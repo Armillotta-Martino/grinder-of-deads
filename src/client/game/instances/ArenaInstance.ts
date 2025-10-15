@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Config } from '../config';
+import { colliderManager, ColliderOptions, ColliderType } from '../engine/Collider';
 
 export class ArenaInstance {
   /* Constants */
@@ -17,11 +18,13 @@ export class ArenaInstance {
     return this.r_wallThickness;
   }
 
-  private _walls: { pos: [number, number, number], size: [number, number, number] }[] = [];
+  private _walls: { pos: [number, number, number]; size: [number, number, number] }[] = [];
 
   /* Visuals */
   private _plane?: THREE.Mesh;
-  private _wallMaterial: THREE.MeshStandardMaterial = new THREE.MeshStandardMaterial({ color: 0x444444 });
+  private _wallMaterial: THREE.MeshStandardMaterial = new THREE.MeshStandardMaterial({
+    color: 0x444444,
+  });
 
   /* Constructor */
   constructor(scene: THREE.Scene, size: number = Config.ARENA_SIZE) {
@@ -38,21 +41,37 @@ export class ArenaInstance {
     const arenaMaterial = this._wallMaterial;
     this._plane = new THREE.Mesh(arenaGeometry, arenaMaterial);
     this._plane.rotation.x = Math.PI / 2;
-    this._plane.position.y = -0.5;
+    this._plane.position.y = 0;
     scene.add(this._plane);
 
     this._walls = [
-      { pos: [0, this.r_wallHeight / 2, this.r_size / 2], size: [this.r_size, this.r_wallHeight, this.r_wallThickness] },
-      { pos: [0, this.r_wallHeight / 2, -this.r_size / 2], size: [this.r_size, this.r_wallHeight, this.r_wallThickness] },
-      { pos: [this.r_size / 2, this.r_wallHeight / 2, 0], size: [this.r_wallThickness, this.r_wallHeight, this.r_size] },
-      { pos: [-this.r_size / 2, this.r_wallHeight / 2, 0], size: [this.r_wallThickness, this.r_wallHeight, this.r_size] },
+      {
+        pos: [0, this.r_wallHeight / 2, this.r_size / 2],
+        size: [this.r_size, this.r_wallHeight, this.r_wallThickness],
+      },
+      {
+        pos: [0, this.r_wallHeight / 2, -this.r_size / 2],
+        size: [this.r_size, this.r_wallHeight, this.r_wallThickness],
+      },
+      {
+        pos: [this.r_size / 2, this.r_wallHeight / 2, 0],
+        size: [this.r_wallThickness, this.r_wallHeight, this.r_size],
+      },
+      {
+        pos: [-this.r_size / 2, this.r_wallHeight / 2, 0],
+        size: [this.r_wallThickness, this.r_wallHeight, this.r_size],
+      },
     ];
 
-    this._walls.forEach(wall => {
+    this._walls.forEach((wall) => {
       const geometry = new THREE.BoxGeometry(wall.size[0], wall.size[1], wall.size[2]);
       const mesh = new THREE.Mesh(geometry, this._wallMaterial);
       mesh.position.set(wall.pos[0], wall.pos[1], wall.pos[2]);
       scene.add(mesh);
+
+      // Attach a static box collider for the wall so dynamic objects cannot pass through
+      const halfSize = new THREE.Vector3(wall.size[0] / 2, wall.size[1] / 2, wall.size[2] / 2);
+      colliderManager.attach(mesh, wall, { type: ColliderType.BOX, halfSize, isStatic: true } as ColliderOptions);
     });
   }
 }

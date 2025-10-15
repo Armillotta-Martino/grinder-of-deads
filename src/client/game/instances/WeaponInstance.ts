@@ -61,6 +61,16 @@ export class WeaponInstance {
     this.state.powerUps = v;
   }
 
+  get projectileSpeed(): number {
+    return this._template.projectileSpeed || Config.WEAPON_DEFAULT_PROJECTILE_SPEED;
+  }
+  get range(): number {
+    return this._template.range || Config.WEAPON_DEFAULT_RANGE;
+  }
+  get fireRate(): number {
+    return this._template.fireRate;
+  }
+
   /**
    * Constructor
    * @param template WeaponDefinition template to instantiate from
