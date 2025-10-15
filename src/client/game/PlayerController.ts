@@ -3,6 +3,7 @@ import { dbg } from '../../shared/debug';
 import { GameUI } from './ui/GameUI';
 import { PlayerInstance } from './instances/PlayerInstance';
 import { colliderManager } from './engine/Collider';
+import { GameEngine } from './engine/GameEngine';
 import { Config } from './config';
 import { ShopItem } from '../../shared/types/game';
 import { BulletInstance } from './instances/BulletInstance';
@@ -59,13 +60,6 @@ export class PlayerController {
     // Keyboard input
     window.addEventListener('keydown', (e) => {
       this._keys.add(e.key.toLowerCase());
-
-      // Toggle collider debug meshes with 'q'
-      if (e.key.toLowerCase() === 'q') {
-        const newState = !colliderManager.debugEnabled;
-        colliderManager.setDebug(newState);
-        dbg('collider debug toggled', { enabled: newState });
-      }
 
       // Manual reload on 'r'
       if (e.key.toLowerCase() === 'r') {
@@ -359,7 +353,8 @@ export class PlayerController {
     const spawnOffset = 0.6; // meters forward from player position
     const startPos = {
       x: playerWorldPos.x + horizontalDir.x * spawnOffset,
-      y: playerWorldPos.y,
+      // Shoot from about 10% of player height (to avoid to shoot from the feet but still low enough to hit the enemy)
+      y: playerWorldPos.y + this._instance.size.y * 0.1,
       z: playerWorldPos.z + horizontalDir.z * spawnOffset,
     };
 

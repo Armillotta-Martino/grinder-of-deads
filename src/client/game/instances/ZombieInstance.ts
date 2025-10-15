@@ -34,7 +34,7 @@ export class ZombieInstance {
     this._zombie.position = pos as { x: number; y: number; z: number };
 
     // Update mesh position to follow the Zombie position
-    this._mesh.position.set(
+    this.mesh.position.set(
       this._zombie.position.x,
       this._zombie.position.y,
       this._zombie.position.z
@@ -69,12 +69,17 @@ export class ZombieInstance {
     this._zombie.isAlive = alive;
     // Auto-destroy when marked dead
     if (!alive) {
-      this.destroy(this._mesh.parent as THREE.Scene);
+      this.destroy(this._rootMesh.parent as THREE.Scene);
     }
   }
 
   /* Physics */
-  private _mesh: THREE.Object3D;
+  private _rootMesh: THREE.Object3D;
+  get mesh(): THREE.Object3D {
+    return this._rootMesh;
+  }
+  private _visualMesh: THREE.Object3D;
+
   private _geometry: THREE.BoxGeometry = Config.ZOMBIE_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.ZOMBIE_DEFAULT_MATERIAL;
 
@@ -116,23 +121,36 @@ export class ZombieInstance {
     root.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
     root.name = `zombie_${zombie.id}`;
 
-    const visual = new THREE.Mesh(this._geometry, this._material);
+    this._visualMesh = new THREE.Mesh(this._geometry, this._material);
     const params =
       (this._geometry.parameters as { width?: number; height?: number; depth?: number }) ||
       undefined;
     const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : 0.75;
-    visual.position.set(0, halfHeight, 0);
-    visual.castShadow = true;
-    visual.receiveShadow = true;
-    root.add(visual);
+    this._visualMesh.position.set(0, halfHeight, 0);
+    this._visualMesh.castShadow = true;
+    this._visualMesh.receiveShadow = true;
+    root.add(this._visualMesh);
 
-    this._mesh = root;
-    scene.add(this._mesh);
+    this._rootMesh = root;
+    scene.add(this._rootMesh);
 
-    // Attach a collider to the root (base) object and mark it affected by gravity
+    // Attach a collider to the root (base) object and mark it affected by gravity.
+    // We compute the collider half-size from the visual bounding box, and then
+    // compute a world-space offset from the root to the visual's center so that
+    // placing the collider on the root (which is moved by gravity) keeps the
+    // collider centered on the visible mesh.
     const base = Config.ZOMBIE_COLLIDER_OPTIONS;
-    const opt: ColliderOptions = { ...base, affectedByGravity: true } as ColliderOptions;
-    this._collider = colliderManager.attach(this._mesh, this, opt);
+    const bbox = new THREE.Box3().setFromObject(this._visualMesh);
+    const sizeVec = bbox.getSize(new THREE.Vector3());
+    const halfSize = new THREE.Vector3(sizeVec.x / 2, sizeVec.y / 2, sizeVec.z / 2);
+
+    const opt: ColliderOptions = {
+      ...base,
+      halfSize,
+      offset: new THREE.Vector3(0, halfHeight, 0),
+      affectedByGravity: true,
+    } as ColliderOptions;
+    this._collider = colliderManager.attach(this._rootMesh, this, opt);
 
     // Use the ZombieUI helper to create and attach the health bar group
     this._hpUI = new ZombieUI(
@@ -140,7 +158,7 @@ export class ZombieInstance {
       Config.ZOMBIE_UI_BAR_HEIGHT,
       Config.ZOMBIE_UI_BAR_DEPTH
     );
-    this._hpUI.attachTo(this._mesh);
+    this._hpUI.attachTo(this._rootMesh);
 
     // Try to load a more detailed zombie model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
@@ -185,7 +203,7 @@ export class ZombieInstance {
    * Sync visual transform with the authoritative zombie state.
    */
   public updateFromState(camera?: THREE.Camera): void {
-    this._mesh.position.set(this.position.x, this.position.y, this.position.z);
+    this.mesh.position.set(this.position.x, this.position.y, this.position.z);
 
     // Update health bar when the zombie's health changes (delegated to UI helper).
     if (this._hpUI) {
@@ -200,7 +218,7 @@ export class ZombieInstance {
 
       this._hpUI.updateRatio(ratio);
       this._hpUI.setVisible(now <= this._hpVisibleUntil || ratio < 1);
-      if (camera) this._hpUI.faceCamera(camera, this._mesh);
+      if (camera) this._hpUI.faceCamera(camera, this.mesh);
 
       this._prevHealth = hp;
     }
@@ -228,14 +246,14 @@ export class ZombieInstance {
   }
 
   public destroy(scene: THREE.Scene): void {
-    scene.remove(this._mesh);
+    scene.remove(this.mesh);
   }
 
   /**
    * Compatibility helper: return the underlying mesh.
    */
   public getMesh(): THREE.Object3D {
-    return this._mesh;
+    return this.mesh;
   }
 
   /**

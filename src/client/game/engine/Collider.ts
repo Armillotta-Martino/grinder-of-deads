@@ -305,6 +305,8 @@ export class ColliderManager {
       const geo = new THREE.SphereGeometry(collider.radius, 8, 8);
       const mat = new THREE.MeshBasicMaterial({ color: 0xff0000, wireframe: true });
       mesh = new THREE.Mesh(geo, mat);
+      // Position debug mesh using collider offset so it matches computed center
+      mesh.position.copy(collider.offset);
       collider.mesh.add(mesh);
     } else {
       const geo = new THREE.BoxGeometry(
@@ -314,6 +316,8 @@ export class ColliderManager {
       );
       const mat = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true });
       mesh = new THREE.Mesh(geo, mat);
+      // Position debug mesh using collider offset so it matches computed center
+      mesh.position.copy(collider.offset);
       collider.mesh.add(mesh);
     }
     mesh.visible = this._debugEnabled;

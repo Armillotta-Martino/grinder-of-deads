@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GameEngine } from './game/engine/GameEngine';
 import { PlayerController } from './game/PlayerController';
 import { GameUI } from './game/ui/GameUI';
+import { MenuUI } from './game/ui/MenuUI';
 import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
 import { WeaponsManager } from './game/Weapons';
@@ -14,12 +15,16 @@ const _scene = new THREE.Scene();
 _scene.background = new THREE.Color(0x0a0a0a); // Darker background for zombie game
 
 const _menuCamera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera(
-    Config.MENU_CAMERA_FOV,
-    window.innerWidth / window.innerHeight,
-    Config.MENU_CAMERA_NEAR,
-    Config.MENU_CAMERA_FAR
-  );
-_menuCamera.position.set(Config.MENU_CAMERA_POSITION.x, Config.MENU_CAMERA_POSITION.y, Config.MENU_CAMERA_POSITION.z);
+  Config.MENU_CAMERA_FOV,
+  window.innerWidth / window.innerHeight,
+  Config.MENU_CAMERA_NEAR,
+  Config.MENU_CAMERA_FAR
+);
+_menuCamera.position.set(
+  Config.MENU_CAMERA_POSITION.x,
+  Config.MENU_CAMERA_POSITION.y,
+  Config.MENU_CAMERA_POSITION.z
+);
 
 const _renderer = new THREE.WebGLRenderer({ antialias: true, canvas: _canvas });
 _renderer.setPixelRatio(window.devicePixelRatio ?? 1);
@@ -67,16 +72,34 @@ _gameEngine.addPlayer(_localPlayer);
 // Create player controller and UI
 const _gameUI = new GameUI(_gameEngine.getGameState());
 
+// Create main menu and wire basic callbacks
+const _menu = new MenuUI({
+  onStart: () => {
+    _menu.hide();
+    // Start the game and resume loop
+    _isGameStarted = true;
+    _gameEngine.start();
+    // Kick off the first wave after a short delay so the player sees the UI
+    setTimeout(() => _gameEngine.startWave(1), 500);
+  },
+  onSettings: () => {
+    _menu.hide();
+    alert('Settings: Adjust your preferences here');
+  },
+  onCredits: () => {
+    alert('Credits: Created by the team');
+  },
+});
+
+// Show menu on startup
+_menu.show();
+
 // Retrieve the PlayerInstance that GameEngine created when addPlayer() was called.
 const _playerInstance = _gameEngine.getPlayerInstance(_localPlayer.id);
 if (!_playerInstance) throw new Error('PlayerInstance not found after addPlayer');
 
 // Create player controller to handle inputs and camera
-const _playerController = new PlayerController(
-  _playerInstance,
-  _scene,
-  _gameUI
-);
+const _playerController = new PlayerController(_playerInstance, _scene, _gameUI);
 
 // Switch the engine to render from the player's camera now that it's initialized
 _gameEngine.setActiveCamera(_playerInstance.camera);
@@ -93,10 +116,11 @@ window.addEventListener('resize', () => {
   }
 });
 
-// Start the first wave
-setTimeout(() => {
-  _gameEngine.startWave(1);
-}, 2000);
+// NOTE: do not start the game automatically. The menu Start button will
+// set `_isGameStarted = true` and start the engine / waves.
+
+// Game started flag (menu controls this)
+let _isGameStarted = false;
 
 // Game loop
 let _lastTime = performance.now();
@@ -108,11 +132,20 @@ function _gameLoop(): void {
   const deltaTime = Math.min((currentTime - _lastTime) / 1000, 0.05);
   _lastTime = currentTime;
 
-  // Update game systems
-  _gameEngine.update(deltaTime);
-  _playerController.update(deltaTime);
+    // Render only the menu camera so the menu remains responsive
+    try {
+      _renderer.render(_scene, _menuCamera);
+    } catch (e) {
+      // ignore render errors
+    }
 
-  // Update UI
+  if (_isGameStarted) {
+    // Update game systems only after the player pressed Start
+    _gameEngine.update(deltaTime);
+    _playerController.update(deltaTime);
+  }
+
+  // Keep UI alive so e.g. menu visual state can be refreshed if needed
   _gameUI.update(_gameEngine.getGameState(), _localPlayer);
 
   // Check for game over
@@ -127,7 +160,21 @@ _gameLoop();
 
 // Debug toggle for colliders - press 'c' to toggle
 window.addEventListener('keydown', (e) => {
+  // Toggle collider debug meshes and bullet debug with 'c'
   if (e.key.toLowerCase() === 'c') {
-    colliderManager.setDebug(!colliderManager.debugEnabled);
+    const newState = !colliderManager.debugEnabled;
+    colliderManager.setDebug(newState);
+
+    try {
+      const engine = GameEngine.getInstance();
+      engine.setBulletDebugEnabled(newState);
+    } catch (err) {
+      // ignore if engine not initialized yet
+    }
+  }
+
+  // Toggle main menu with ESC
+  if (e.key === 'Escape') {
+    _menu.toggle();
   }
 });

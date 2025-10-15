@@ -70,10 +70,15 @@ export class ShopInstance {
 
   // Attach a collider to the root (base) so physics uses the grounded position
   // Trigger collider used to open shop UI when player is nearby
+  const opts: ColliderOptions = {
+    ...Config.SHOP_COLLIDER_TRIGGER_OPTIONS,
+    offset: new THREE.Vector3(0, halfHeight, 0),
+    halfSize: new THREE.Vector3(this._cubeSize / 2, this._cubeSize / 2, this._cubeSize / 2),
+  } as ColliderOptions;
   this._collider = colliderManager.attach(
     this._mesh,
     this,
-    Config.SHOP_COLLIDER_TRIGGER_OPTIONS as ColliderOptions
+    opts
   );
 
   // Add a second, static box collider sized to the visual mesh so players

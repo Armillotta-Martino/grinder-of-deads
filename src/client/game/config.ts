@@ -65,7 +65,7 @@ export class Config {
   //#endregion
 
   //#region Zombie
-  public static readonly ZOMBIE_COLLIDER_OPTIONS = { type: ColliderType.SPHERE, radius: 0.6 };
+  public static readonly ZOMBIE_COLLIDER_OPTIONS = { type: ColliderType.BOX } as ColliderOptions;
 
   public static readonly ZOMBIE_SPAWN_INTERVAL_MS = 1000;
 
@@ -174,7 +174,7 @@ export class Config {
   //#endregion
 
   //#region Player
-  public static readonly PLAYER_COLLIDER_OPTIONS = { type: ColliderType.SPHERE, radius: 0.9 } as ColliderOptions;
+  public static readonly PLAYER_COLLIDER_OPTIONS = { type: ColliderType.BOX } as ColliderOptions;
 
   public static readonly PLAYER_DEFAULT_MIN_CAMERA_ANGLE_Y = -Math.PI / 4; // -45 degrees
   public static readonly PLAYER_DEFAULT_MAX_CAMERA_ANGLE_Y = Math.PI / 3; // 60 degrees

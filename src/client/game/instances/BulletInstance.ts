@@ -108,6 +108,7 @@ export class BulletInstance {
     this._handleCollisions();
   }
 
+    // If the engine bullet debug is enabled, spawn a tiny debug point at this position
   private _updateBulletPosition(deltaTime: number): void {
     // Move the bullet forward based on its speed and direction.
     const speed = this._weaponRef.projectileSpeed;
@@ -145,6 +146,29 @@ export class BulletInstance {
       if (this._collider) {
         colliderManager.removeById(this._collider.id);
       }
+    }
+    try {
+      const ge = GameEngine.getInstance();
+      if (ge && ge.getBulletDebugEnabled && ge.getBulletDebugEnabled()) {
+        const wp = new THREE.Vector3();
+        this.mesh.getWorldPosition(wp);
+        const dbgGeo = new THREE.SphereGeometry(0.02, 6, 6);
+        const dbgMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+        const dbgMesh = new THREE.Mesh(dbgGeo, dbgMat);
+        dbgMesh.position.copy(wp);
+        dbgMesh.frustumCulled = false;
+        ge.addBulletDebugPoint(dbgMesh);
+        // schedule removal after 10s
+        setTimeout(() => {
+          try {
+            ge.removeBulletDebugPoint(dbgMesh);
+          } catch (e) {
+            // ignore
+          }
+        }, 10000);
+      }
+    } catch (e) {
+      // ignore
     }
   }
 

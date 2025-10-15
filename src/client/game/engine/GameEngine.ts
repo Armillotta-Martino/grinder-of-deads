@@ -33,6 +33,11 @@ export class GameEngine {
 
   private _lastUpdateTime: number = 0;
   private _animationId: number = 0;
+  // Whether the engine is currently paused (skip updates/spawns)
+  private _paused: boolean = false;
+  // debug group for transient bullet debug points
+  private _bulletDebugGroup?: THREE.Group;
+  private _bulletDebugEnabled: boolean = false;
   // number of zombies that have been scheduled to spawn but not yet spawned
   private _pendingSpawns: number = 0;
 
@@ -44,6 +49,12 @@ export class GameEngine {
     this._menuCamera = menuCamera;
     this._renderer = renderer;
     this._gameState = this._createInitialGameState();
+
+  // create bullet debug group
+  this._bulletDebugGroup = new THREE.Group();
+  this._bulletDebugGroup.name = 'bullet_debug_group';
+  this._bulletDebugGroup.visible = this._bulletDebugEnabled;
+  this._scene.add(this._bulletDebugGroup);
 
     // start with the menu camera as the active camera
     this._activeCamera = this._menuCamera;
@@ -58,6 +69,25 @@ export class GameEngine {
 
   public addBullet(bullet: BulletInstance): void {
     this._bullets.add(bullet);
+  }
+
+  public addBulletDebugPoint(obj: THREE.Object3D): void {
+    if (!this._bulletDebugGroup) return;
+    this._bulletDebugGroup.add(obj);
+  }
+
+  public removeBulletDebugPoint(obj: THREE.Object3D): void {
+    if (!this._bulletDebugGroup) return;
+    this._bulletDebugGroup.remove(obj);
+  }
+
+  public setBulletDebugEnabled(enabled: boolean): void {
+    this._bulletDebugEnabled = enabled;
+    if (this._bulletDebugGroup) this._bulletDebugGroup.visible = enabled;
+  }
+
+  public getBulletDebugEnabled(): boolean {
+    return this._bulletDebugEnabled;
   }
 
   public removeBullet(bullet: BulletInstance): void {
@@ -135,6 +165,14 @@ export class GameEngine {
     });
   }
 
+  public pause(): void {
+    this._paused = true;
+  }
+
+  public resume(): void {
+    this._paused = false;
+  }
+
   private _generateWave(waveNumber: number): Wave {
     const baseZombieCount = Config.GET_ZOMBIE_GENERATION_NUMBER(waveNumber);
     const zombieTypes = Config.GET_ZOMBIE_TYPES_FOR_WAVE(waveNumber);
@@ -156,9 +194,14 @@ export class GameEngine {
     const { currentWave } = this._gameState;
 
     for (let i = 0; i < currentWave.zombieCount; i++) {
+      const delay = i * Config.ZOMBIE_SPAWN_INTERVAL_MS;
       setTimeout(() => {
+        // If paused, don't spawn; the resume will not retroactively spawn missed
+        // zombies in this simple design. For a stricter behavior we could
+        // queue/reschedule spawns on resume.
+        if (this._paused) return;
         this._spawnSingleZombie();
-      }, i * Config.ZOMBIE_SPAWN_INTERVAL_MS);
+      }, delay);
     }
   }
 
@@ -253,6 +296,7 @@ export class GameEngine {
   }
 
   public update(deltaTime: number): void {
+    if (this._paused) return;
     // Apply gravity first so vertical positions are up-to-date
     this._applyGravity(deltaTime);
 

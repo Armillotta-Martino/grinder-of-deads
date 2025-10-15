@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Player } from '../../../shared/types/game';
-import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
+import { Collider, colliderManager, ColliderOptions, ColliderType } from '../engine/Collider';
 import { WeaponInstance } from './WeaponInstance';
 import { WeaponsManager } from '../Weapons';
 import { Config } from '../config';
@@ -52,6 +52,12 @@ export class PlayerInstance {
   }
   get rotation(): { x: number; y: number; z: number } {
     return this._player.rotation;
+  }
+
+  get size(): { x: number; y: number; z: number } {
+    const bbox = new THREE.Box3().setFromObject(this._visualMesh);
+    const sizeVec = bbox.getSize(new THREE.Vector3());
+    return { x: sizeVec.x, y: sizeVec.y, z: sizeVec.z };
   }
 
   set isAlive(alive: boolean) {
@@ -126,10 +132,12 @@ export class PlayerInstance {
     return this._collider!;
   }
 
-  private _mesh: THREE.Object3D;
+  private _rootMesh: THREE.Object3D;
   get mesh(): THREE.Object3D {
-    return this._mesh;
+    return this._rootMesh;
   }
+
+  private _visualMesh: THREE.Object3D;
 
   private _geometry: THREE.BoxGeometry = Config.PLAYER_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.PLAYER_DEFAULT_MATERIAL;
@@ -146,31 +154,54 @@ export class PlayerInstance {
     // Set the first weapon
     this.equippedWeapon = this._weaponManager.currentWeapon;
 
-  // Create a root object that represents the entity's base (feet). The
-  // visible mesh is a child offset upward by half the visual height so that
-  // the root.position.y represents the entity's ground/foot Y coordinate.
-  const root = new THREE.Object3D();
-  root.position.set(player.position.x, player.position.y, player.position.z);
-  root.name = `player_${player.id}`;
+    // Create a root object that represents the entity's base (feet). The
+    // visible mesh is a child offset upward by half the visual height so that
+    // the root.position.y represents the entity's ground/foot Y coordinate.
+    const root = new THREE.Object3D();
+    root.position.set(player.position.x, player.position.y, player.position.z);
+    root.name = `player_${player.id}`;
 
-  // Visual mesh is centered on the root and offset up by half the geometry height
-  const visual = new THREE.Mesh(this._geometry, this._material);
-  // Try to read height from geometry parameters (BoxGeometry stores height).
-  // Use a safe typed access and reasonable fallback (1.0) to avoid `any`.
-  const params = this._geometry.parameters as { width?: number; height?: number; depth?: number } | undefined;
-  const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : 1.0;
-  visual.position.set(0, halfHeight, 0);
-  visual.castShadow = true;
-  visual.receiveShadow = true;
-  root.add(visual);
+    // Visual mesh is centered on the root and offset up by half the geometry height
+    this._visualMesh = new THREE.Mesh(this._geometry, this._material);
+    // Try to read height from geometry parameters (BoxGeometry stores height).
+    // Use a safe typed access and reasonable fallback (1.0) to avoid `any`.
+    const params = this._geometry.parameters as
+      | { width?: number; height?: number; depth?: number }
+      | undefined;
+    const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : 1.0;
+    this._visualMesh.position.set(0, halfHeight, 0);
+    this._visualMesh.castShadow = true;
+    this._visualMesh.receiveShadow = true;
+    root.add(this._visualMesh);
 
-  this._mesh = root;
-  scene.add(this._mesh);
+    this._rootMesh = root;
+    scene.add(this._rootMesh);
 
-  // Attach a collider to the root (base) object and mark it affected by gravity
-  const base = Config.PLAYER_COLLIDER_OPTIONS;
-  const opt: ColliderOptions = { ...base, affectedByGravity: true };
-  this._collider = colliderManager.attach(this._mesh, this, opt);
+    // Attach a collider to the root (base) object and mark it affected by gravity.
+    // We compute the collider half-size from the visual bounding box, and then
+    // compute a world-space offset from the root to the visual's center so that
+    // placing the collider on the root (which is moved by gravity) keeps the
+    // collider centered on the visible mesh.
+    const base = Config.PLAYER_COLLIDER_OPTIONS;
+    const bbox = new THREE.Box3().setFromObject(this._visualMesh);
+    const sizeVec = bbox.getSize(new THREE.Vector3());
+    const halfSize = new THREE.Vector3(
+      sizeVec.x / 2,
+      sizeVec.y / 2,
+      sizeVec.z / 2
+    );
+
+    const opt: ColliderOptions = {
+      ...base,
+      type: ColliderType.BOX,
+      halfSize,
+      offset: new THREE.Vector3(0, halfHeight, 0),
+      affectedByGravity: true,
+    } as ColliderOptions;
+
+    // Attach collider to the root so gravity moves the root (feet) while the
+    // collider remains centered on the visual via the stored offset.
+    this._collider = colliderManager.attach(root, this, opt);
 
     // Try to load a more detailed player model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
