@@ -155,7 +155,7 @@ export class Config {
 
   //#region Shop
   public static readonly SHOP_POSITION = { x: 0, y: 0, z: 0 };
-  public static readonly SHOP_COLLIDER_OPTIONS = {
+  public static readonly SHOP_COLLIDER_TRIGGER_OPTIONS = {
     type: ColliderType.SPHERE,
     radius: 2.2,
     isTrigger: true,

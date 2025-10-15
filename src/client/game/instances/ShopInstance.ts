@@ -69,7 +69,37 @@ export class ShopInstance {
   scene.add(this._mesh);
 
   // Attach a collider to the root (base) so physics uses the grounded position
-  this._collider = colliderManager.attach(this._mesh, this, Config.SHOP_COLLIDER_OPTIONS as ColliderOptions);
+  // Trigger collider used to open shop UI when player is nearby
+  this._collider = colliderManager.attach(
+    this._mesh,
+    this,
+    Config.SHOP_COLLIDER_TRIGGER_OPTIONS as ColliderOptions
+  );
+
+  // Add a second, static box collider sized to the visual mesh so players
+  // cannot pass through the shop. We attach it to the visual child so its
+  // world-aligned box matches the mesh. Use half-size (Box collider uses halfSize)
+  try {
+    const bbox = new THREE.Box3().setFromObject(visual);
+    const size = new THREE.Vector3();
+    bbox.getSize(size);
+    const halfSize = new THREE.Vector3(size.x / 2, size.y / 2, size.z / 2);
+    const boxOpts: ColliderOptions = {
+      type: 'box',
+      halfSize,
+      isStatic: true,
+      isTrigger: false,
+    } as ColliderOptions;
+    // attach a separate collider whose owner is this ShopInstance
+    colliderManager.attach(visual, this, boxOpts);
+  } catch (e) {
+    // If box size calculation fails, fall back to a sphere collider to block movement
+    try {
+      colliderManager.attach(this._mesh, this, { type: 'sphere', radius: this._cubeSize } as ColliderOptions);
+    } catch (err) {
+      // non-fatal
+    }
+  }
 
     // Try to load a more detailed shop model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
