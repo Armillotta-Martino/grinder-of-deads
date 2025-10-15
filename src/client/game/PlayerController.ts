@@ -60,6 +60,13 @@ export class PlayerController {
     window.addEventListener('keydown', (e) => {
       this._keys.add(e.key.toLowerCase());
 
+      // Toggle collider debug meshes with 'q'
+      if (e.key.toLowerCase() === 'q') {
+        const newState = !colliderManager.debugEnabled;
+        colliderManager.setDebug(newState);
+        dbg('collider debug toggled', { enabled: newState });
+      }
+
       // Manual reload on 'r'
       if (e.key.toLowerCase() === 'r') {
         dbg('manual reload requested');
@@ -161,6 +168,7 @@ export class PlayerController {
     this._updateCamera();
 
     this._handleShooting();
+    // Check if player is near the shop to open/close the shop UI
     this._checkShopProximity();
   }
 

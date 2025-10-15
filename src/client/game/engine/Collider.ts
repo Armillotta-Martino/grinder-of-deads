@@ -36,9 +36,10 @@ let _idCounter = 1;
  */
 export class Collider {
   // Owner of this collider (player, zombie, bullet, etc.). Keep typing
-  // minimal to avoid strong coupling between modules.
-  private _owner: any;
-  get owner(): any {
+  // minimal to avoid strong coupling between modules. Use `object | null`
+  // instead of `any` to satisfy lint rules while preserving runtime checks.
+  private _owner: object | null = null;
+  get owner(): object | null {
     return this._owner;
   }
 
@@ -133,10 +134,10 @@ export class Collider {
     this._debugMesh = value;
   }
 
-  constructor(mesh: THREE.Object3D, owner?: any, options?: ColliderOptions) {
+  constructor(mesh: THREE.Object3D, owner?: object | null, options?: ColliderOptions) {
     this._id = `collider_${_idCounter++}`;
     this._mesh = mesh;
-    this._owner = owner;
+    this._owner = owner ?? null;
     this.type = options?.type ?? ColliderType.SPHERE;
     if (options?.radius !== undefined) this.radius = options.radius;
     if (options?.halfSize) this.halfSize.copy(options.halfSize);
@@ -263,16 +264,27 @@ export class ColliderManager {
 
   public setDebug(enabled: boolean): void {
     this._debugEnabled = enabled;
-    // toggle debug mesh visibility
+    // For all registered colliders, ensure a debug mesh exists when enabling
+    // debug mode, and toggle visibility accordingly.
     for (const c of this._colliders.values()) {
-      if (c['debugMesh']) {
-        (c['debugMesh'] as THREE.Mesh).visible = enabled;
+      try {
+        if (enabled && !c.debugMesh) {
+          // create and store debug mesh
+          const dm = this._createDebugMesh(c);
+          c.debugMesh = dm;
+        }
+        if (c.debugMesh) {
+          (c.debugMesh as THREE.Mesh).visible = enabled;
+        }
+      } catch (e) {
+        // non-fatal; skip problematic collider
+        // (don't rethrow to avoid breaking debug toggling)
       }
     }
   }
 
   // Attach a collider to a mesh and auto-register it; returns the collider
-  public attach(mesh: THREE.Object3D, owner?: any, options?: ColliderOptions): Collider {
+  public attach(mesh: THREE.Object3D, owner?: object | null, options?: ColliderOptions): Collider {
     const collider = new Collider(mesh, owner, options);
     this.add(collider);
     if (options?.debug || this._debugEnabled) {
