@@ -4,7 +4,6 @@ import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 import { WeaponInstance } from './WeaponInstance';
 import { WeaponsManager } from '../Weapons';
 import { Config } from '../config';
-import { loadGLTFAsync, centerOnFloor, fitToSize } from '../loaders/ModelLoader';
 
 export class PlayerInstance {
   /* General */
@@ -86,6 +85,7 @@ export class PlayerInstance {
   }
 
   /* Camera */
+  // Create a dedicated camera for this player instance
   private _camera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera(
     Config.PLAYER_CAMERA_FOV,
     window.innerWidth / window.innerHeight,
@@ -134,9 +134,6 @@ export class PlayerInstance {
   private _geometry: THREE.BoxGeometry = Config.PLAYER_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.PLAYER_DEFAULT_MATERIAL;
 
-  // Optional mixer for animated models
-  private _mixer?: THREE.AnimationMixer | undefined;
-
   // Player gravity will be handled by the collider-based gravity system.
 
   /**
@@ -149,19 +146,31 @@ export class PlayerInstance {
     // Set the first weapon
     this.equippedWeapon = this._weaponManager.currentWeapon;
 
-    // Create a simple placeholder mesh synchronously so callers can attach colliders
-    const placeholder = new THREE.Mesh(this._geometry, this._material);
-    placeholder.position.set(player.position.x, player.position.y, player.position.z);
-    placeholder.name = `player_${player.id}`;
-    placeholder.castShadow = true;
-    placeholder.receiveShadow = true;
-    this._mesh = placeholder;
-    scene.add(this._mesh);
+  // Create a root object that represents the entity's base (feet). The
+  // visible mesh is a child offset upward by half the visual height so that
+  // the root.position.y represents the entity's ground/foot Y coordinate.
+  const root = new THREE.Object3D();
+  root.position.set(player.position.x, player.position.y, player.position.z);
+  root.name = `player_${player.id}`;
 
-    // Attach a collider to the player mesh and mark it affected by gravity
-    const base = Config.PLAYER_COLLIDER_OPTIONS;
-    const opt: ColliderOptions = { ...base, affectedByGravity: true };
-    this._collider = colliderManager.attach(this._mesh, this, opt);
+  // Visual mesh is centered on the root and offset up by half the geometry height
+  const visual = new THREE.Mesh(this._geometry, this._material);
+  // Try to read height from geometry parameters (BoxGeometry stores height).
+  // Use a safe typed access and reasonable fallback (1.0) to avoid `any`.
+  const params = this._geometry.parameters as { width?: number; height?: number; depth?: number } | undefined;
+  const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : 1.0;
+  visual.position.set(0, halfHeight, 0);
+  visual.castShadow = true;
+  visual.receiveShadow = true;
+  root.add(visual);
+
+  this._mesh = root;
+  scene.add(this._mesh);
+
+  // Attach a collider to the root (base) object and mark it affected by gravity
+  const base = Config.PLAYER_COLLIDER_OPTIONS;
+  const opt: ColliderOptions = { ...base, affectedByGravity: true };
+  this._collider = colliderManager.attach(this._mesh, this, opt);
 
     // Try to load a more detailed player model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in

@@ -32,6 +32,11 @@ export class PlayerController {
   private _isDragging: boolean = false;
   private _isShooting: boolean = false;
 
+  // Expose the controlled player's camera for external use (e.g. GameEngine)
+  get camera(): THREE.PerspectiveCamera {
+    return this._instance.camera;
+  }
+
   // Camera controls
   private _cameraAngleX: number = 0; // Horizontal rotation
   private _cameraAngleY: number = 0; // Vertical rotation
@@ -41,12 +46,10 @@ export class PlayerController {
 
   constructor(
     instance: PlayerInstance,
-    camera: THREE.PerspectiveCamera,
     scene: THREE.Scene,
     gameUI: GameUI
   ) {
     this._instance = instance;
-    this._instance.camera = camera;
     this._scene = scene;
     this._gameUI = gameUI;
     this._setupInput();
@@ -91,8 +94,16 @@ export class PlayerController {
 
     window.addEventListener('mousedown', (e) => {
       if (e.button === 0) {
-        this._isShooting = true;
-        dbg('mousedown left -> shooting start');
+        // Only start shooting if the game can accept input (window has focus
+        // and no input-like element currently has focus). This prevents
+        // accidental shooting while typing in UI fields or when the window
+        // is unfocused.
+        if (this._canShoot()) {
+          this._isShooting = true;
+          dbg('mousedown left -> shooting start');
+        } else {
+          dbg('mousedown ignored due to focus/visibility');
+        }
       } else if (e.button === 2) {
         this._isDragging = true;
         // visual feedback
@@ -151,6 +162,30 @@ export class PlayerController {
 
     this._handleShooting();
     this._checkShopProximity();
+  }
+
+  /**
+   * Return true when the game should accept shooting input. We block shooting
+   * when the document/window does not have focus or when an input-like DOM
+   * element (input, textarea, select, or contentEditable element) has focus.
+   */
+  private _canShoot(): boolean {
+    try {
+      // If the window/document is not focused, don't shoot
+      if (typeof document !== 'undefined' && !document.hasFocus()) return false;
+
+      const ae = document.activeElement as HTMLElement | null;
+      if (!ae) return true;
+
+      const tag = ae.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return false;
+      if (ae.isContentEditable) return false;
+
+      return true;
+    } catch (e) {
+      // Fail open: if anything goes wrong, allow shooting
+      return true;
+    }
   }
 
   private _checkShopProximity(): void {
@@ -244,6 +279,7 @@ export class PlayerController {
    */
   private _handleShooting(): void {
     if (!this._instance.isAlive || !this._isShooting) return;
+    if (!this._canShoot()) return;
 
     // If weapon can fire, delegate to shoot() which will call EquippedWeapon.fire()
     if (this._instance.equippedWeapon.canFire()) {
@@ -284,14 +320,58 @@ export class PlayerController {
   }
 
   private _shoot(): void {
-    // Create a BulletInstance class
-    const bullet =  new BulletInstance(
+    // Create a BulletInstance class aimed at the mouse cursor.
+    // Build a ray from the camera through the normalized mouse coordinates to determine the aiming target,
+    // but originate the shot from the player's mesh position so the shot direction is correct relative to the player.
+    const mouse = new THREE.Vector2(this._mousePosition.x, this._mousePosition.y);
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(mouse, this._instance.camera);
+
+    // Choose a target point along the camera ray. Prefer the first world hit, otherwise pick a distant point.
+    const intersects = raycaster.intersectObjects(this._scene.children, true);
+    let targetPoint: THREE.Vector3;
+    if (intersects && intersects.length > 0) {
+      targetPoint = intersects[0]!.point.clone();
+    } else {
+      // no hit: use a far-away point along the camera ray
+      targetPoint = raycaster.ray.origin.clone().add(raycaster.ray.direction.clone().multiplyScalar(1000));
+    }
+
+    // Player world position (use mesh world position so it matches collider/visuals)
+    const playerWorldPos = new THREE.Vector3();
+    this._instance.getMesh().getWorldPosition(playerWorldPos);
+
+    // Direction from player to target
+    const dir = targetPoint.clone().sub(playerWorldPos).normalize();
+
+    // Flatten direction to horizontal (XZ) so bullet height remains constant
+    const horizontalDir = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+
+    // Spawn the bullet at the player's head/eye level slightly in front of the player to avoid self-collision
+    const spawnOffset = 0.6; // meters forward from player position
+    const startPos = {
+      x: playerWorldPos.x + horizontalDir.x * spawnOffset,
+      y: playerWorldPos.y,
+      z: playerWorldPos.z + horizontalDir.z * spawnOffset,
+    };
+
+    const bullet = new BulletInstance(
       this._scene,
-      { x: this._instance.position.x, y: this._instance.position.y + 1, z: this._instance.position.z },
+      startPos,
       // TODO Add the weapon bullet size on the WeaponDefinition
       0.1,
       this._instance.equippedWeapon,
+      horizontalDir,
+      this._instance
     );
+    // Orient the bullet so its local -Z axis points along the horizontal shot direction.
+    try {
+      const forward = new THREE.Vector3(0, 0, -1);
+      // setFromUnitVectors rotates forward -> horizontalDir
+      bullet.mesh.quaternion.setFromUnitVectors(forward, horizontalDir);
+    } catch (e) {
+      // ignore orientation errors
+    }
     dbg('bullet created');
 
     // Add to scene

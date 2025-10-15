@@ -22,7 +22,7 @@ export class GameEngine {
   private static _instance: GameEngine;
 
   private _scene: THREE.Scene;
-  private _camera: THREE.PerspectiveCamera;
+  private _menuCamera: THREE.PerspectiveCamera;
   private _renderer: THREE.WebGLRenderer;
   private _gameState: GameState;
 
@@ -36,11 +36,17 @@ export class GameEngine {
   // number of zombies that have been scheduled to spawn but not yet spawned
   private _pendingSpawns: number = 0;
 
-  constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer) {
+  // Camera currently used for rendering (can be menu camera or a player camera)
+  private _activeCamera!: THREE.PerspectiveCamera;
+
+  constructor(scene: THREE.Scene, menuCamera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer) {
     this._scene = scene;
-    this._camera = camera;
+    this._menuCamera = menuCamera;
     this._renderer = renderer;
     this._gameState = this._createInitialGameState();
+
+    // start with the menu camera as the active camera
+    this._activeCamera = this._menuCamera;
 
     // Use Arena class (Arena creates plane + walls)
     new ArenaInstance(this._scene, Config.ARENA_SIZE);
@@ -570,7 +576,13 @@ export class GameEngine {
 
         const entity = this._zombies.get(zombie.id);
         if (entity) {
-          entity.updateFromState(this._camera);
+            // Sync visuals and advance per-instance logic (animations, collisions)
+            entity.updateFromState(this._menuCamera);
+            try {
+              entity.update(deltaTime);
+            } catch (e) {
+              // keep game loop robust if one zombie update fails
+            }
         }
       }
     });
@@ -632,8 +644,9 @@ export class GameEngine {
     if (this._gameState.gamePhase === GamePhase.WAVE_ACTIVE) {
       const aliveZombiesState = this._gameState.zombies.filter((z) => z.isAlive).length;
       const aliveZombiesInstances = Array.from(this._zombies.values()).filter(
-        (inst) => inst.zombie && inst.zombie.isAlive
+        (inst) => inst && inst.isAlive
       ).length;
+      
       // only complete the wave if there are no alive zombies anywhere and no pending spawns
       if (aliveZombiesState === 0 && aliveZombiesInstances === 0 && this._pendingSpawns === 0) {
         this._gameState.gamePhase = GamePhase.WAVE_COMPLETE;
@@ -653,6 +666,18 @@ export class GameEngine {
 
   public getGameState(): GameState {
     return this._gameState;
+  }
+
+  /**
+   * Replace the active camera used by the renderer. Useful when switching from
+   * a menu camera to a player camera after player initialization.
+   */
+  public setActiveCamera(camera: THREE.PerspectiveCamera): void {
+    this._activeCamera = camera;
+  }
+
+  public getActiveCamera(): THREE.PerspectiveCamera {
+    return this._activeCamera;
   }
 
   /**
@@ -701,6 +726,6 @@ export class GameEngine {
     this._lastUpdateTime = currentTime;
 
     this.update(deltaTime);
-    this._renderer.render(this._scene, this._camera);
+    this._renderer.render(this._scene, this._activeCamera);
   }
 }

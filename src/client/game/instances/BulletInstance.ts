@@ -5,6 +5,7 @@ import { Vector3 } from '../../../shared/types/game';
 import { GameEngine } from '../engine/GameEngine';
 import { WeaponInstance } from './WeaponInstance';
 import { ZombieInstance } from './ZombieInstance';
+import { PlayerInstance } from './PlayerInstance';
 
 export class BulletInstance {
   private _mesh: THREE.Object3D;
@@ -37,22 +38,38 @@ export class BulletInstance {
    * Weapon reference that fired the bullet
    */
   private _weaponRef: WeaponInstance;
+  // optional owner of this bullet (e.g. PlayerInstance) to avoid friendly/self collisions
+  private _owner: object | null | undefined;
 
   private _material = Config.BULLET_MATERIAL;
   // Optional mixer if model includes animations (unused)
 
+  // Optional horizontal direction (unit vector on XZ plane). If set, bullet moves along this vector and Y is kept constant.
+  private _direction: THREE.Vector3 | undefined;
+
   /* Constructor */
+  // direction: optional unit vector defining horizontal direction (y will be kept constant)
   constructor(
     scene: THREE.Scene,
     position: Vector3 = { x: 0, y: 0, z: 0 },
     size: number,
-    weaponRef: WeaponInstance
+    weaponRef: WeaponInstance,
+    direction?: THREE.Vector3,
+    owner?: object | null
   ) {
     this._position = position;
     this._weaponRef = weaponRef;
 
+    // store a normalized horizontal direction (flattened to XZ plane) if provided
+    if (direction) {
+      this._direction = new THREE.Vector3(direction.x, 0, direction.z).normalize();
+    } else {
+      this._direction = undefined;
+    }
+
     // Set the start position for range calculations
     this._startPosition = position;
+    this._owner = owner;
 
     // Bullet dimensions are uniform; use x component
     const _geometry = new THREE.SphereGeometry(size);
@@ -68,6 +85,15 @@ export class BulletInstance {
 
     // Attach a collider to the bullet mesh
     this._collider = colliderManager.attach(this._mesh, this, { radius: size } as ColliderOptions);
+    // If we have an owner, ensure the collider.owner remains the owner (collider manager sets our instance as owner)
+    if (this._collider && this._owner) {
+      // collider.owner currently uses `any` internally; perform a guarded assignment
+      try {
+        (this._collider as unknown as { owner?: object })['owner'] = this._owner;
+      } catch (e) {
+        // ignore if assignment fails (non-critical)
+      }
+    }
 
     // Register with game engine so it gets updated each frame
     const ge = GameEngine.getInstance();
@@ -79,14 +105,28 @@ export class BulletInstance {
     this._updateBulletPosition(deltaTime);
 
     // Check collision with each alive zombie
-    this._handleBulletCollisions();
+    this._handleCollisions();
   }
 
   private _updateBulletPosition(deltaTime: number): void {
-    // Move the bullet forward based on its speed and direction
+    // Move the bullet forward based on its speed and direction.
     const speed = this._weaponRef.projectileSpeed;
     const distance = speed * deltaTime;
-    this.mesh.translateZ(-distance);
+
+    if (this._direction) {
+      // move along the stored horizontal direction while keeping Y constant
+      const dx = this._direction.x * distance;
+      const dz = this._direction.z * distance;
+      this.mesh.position.x += dx;
+      this.mesh.position.z += dz;
+      // keep Y at the initial spawn height
+      if (this._startPosition && typeof this._startPosition.y === 'number') {
+        this.mesh.position.y = this._startPosition.y;
+      }
+    } else {
+      // fallback: move along local -Z as before
+      this.mesh.translateZ(-distance);
+    }
 
     // Update position property
     const pos = this.mesh.position;
@@ -108,40 +148,74 @@ export class BulletInstance {
     }
   }
 
-  private _handleBulletCollisions(): void {
+  private _handleCollisions(): void {
     const colliders = colliderManager.getAll();
     for (const col of colliders) {
       if (!col) continue;
       // Skip self
       if (col.id === this._collider?.id) continue;
-
-      const worldPos = col.getWorldPosition();
-      const dx = this.position.x - worldPos.x;
-      const dz = this.position.z - worldPos.z;
-      const distance = Math.sqrt(dx * dx + dz * dz);
-
-      // simple proximity check; radius threshold can be adjusted if needed
-      if (distance >= 1) continue;
-
-      switch (col.owner)
-      {
-        case ZombieInstance:
-          {
-            const zInstance = col.owner as ZombieInstance;
-            const z = zInstance.zombie;
-            if (z && z.isAlive) {
-              // Get the damage from the weapon that fired the bullet
-              const damage = this._weaponRef.calculateDamage();
-              // Apply damage to the zombie
-              z.health = Math.max(0, z.health - damage);
-              // If health drops to zero or below, mark as dead
-              if (z.health <= 0) z.isAlive = false;
-            }
-          }
-          break;
+      // If collider belongs to our owner, ignore to avoid self-hit
+      try {
+        if (this._owner && col.owner === this._owner) continue;
+      } catch (e) {
+        // ignore owner checks if not accessible
+      }
+      // Use robust collider intersection test
+      try {
+        if (!this._collider) continue;
+        if (!this._collider.intersects(col)) continue;
+      } catch (e) {
+        continue;
       }
 
-      // If we hit anything else, simply destroy the bullet
+      const owner = col.owner;
+      if (owner && typeof owner === 'object' && owner instanceof ZombieInstance) {
+        const zombieInstance = owner as ZombieInstance;
+        if (zombieInstance && zombieInstance.isAlive) {
+          // Apply damage to the zombie
+          const damage = this._weaponRef.calculateDamage();
+          zombieInstance.health = Math.max(0, zombieInstance.health - damage);
+
+          // Sync authoritative-ish GameState so UI and player stats reflect the kill
+          try {
+            const ge = GameEngine.getInstance();
+            const gs = ge.getGameState();
+
+            // Update zombie state in gameState if present
+            const zState = gs.zombies.find((z) => z.id === zombieInstance.id);
+            if (zState) {
+              zState.health = zombieInstance.health;
+              if (!zombieInstance.isAlive) {
+                zState.isAlive = false;
+                gs.totalKills = (gs.totalKills || 0) + 1;
+
+                // Award killer (owner) rewards when present
+                if (this._owner && this._owner instanceof PlayerInstance) {
+                  const pInst = this._owner as PlayerInstance;
+                  const playerState = gs.players.find((p) => p.id === pInst.id);
+                  if (playerState) {
+                    playerState.kills = (playerState.kills || 0) + Config.ONE_ZOMBIE_KILL_SCORE_INCREMENT;
+                    playerState.xp = (playerState.xp || 0) + Config.ONE_ZOMBIE_KILL_XP_INCREMENT;
+                    playerState.coins = (playerState.coins || 0) + Config.ONE_ZOMBIE_KILL_COIN_INCREMENT;
+                    playerState.damageDealt = (playerState.damageDealt || 0) + damage;
+                  }
+                }
+              } else {
+                // record partial damage done
+                if (this._owner && this._owner instanceof PlayerInstance) {
+                  const pInst = this._owner as PlayerInstance;
+                  const playerState = gs.players.find((p) => p.id === pInst.id);
+                  if (playerState) playerState.damageDealt = (playerState.damageDealt || 0) + damage;
+                }
+              }
+            }
+          } catch (e) {
+            // non-fatal if syncing fails
+          }
+        }
+      }
+
+      // Destroy bullet after any hit
       this.destroy();
       return;
     }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Vector3 } from '../../../shared/types/game';
 import { Config } from '../config';
-import { loadGLTFAsync, fitToSize, centerOnFloor } from '../loaders/ModelLoader';
+// model loader helpers (model loading currently commented out in this file)
 import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 
 export class ShopInstance {
@@ -51,17 +51,25 @@ export class ShopInstance {
         size.z > 0 ? size.z : this._cubeSize
       );
 
-    // Create a simple placeholder mesh synchronously so callers can attach colliders
-    const placeholder = new THREE.Mesh(this._geometry, this._material);
-    placeholder.position.set(this._position.x, this._position.y, this._position.z);
-    placeholder.name = `shop_instance`;
-    placeholder.castShadow = true;
-    placeholder.receiveShadow = true;
-    this._mesh = placeholder;
-    scene.add(this._mesh);
+  // Root object represents the base/feet of the shop. The visual cube is
+  // offset up by half its height so the root.position.y can be the ground Y.
+  const root = new THREE.Object3D();
+  root.position.set(this._position.x, this._position.y, this._position.z);
+  root.name = `shop_instance`;
 
-    // Attach a collider to the player mesh
-    this._collider = colliderManager.attach(this._mesh, this, Config.SHOP_COLLIDER_OPTIONS as ColliderOptions);
+  const visual = new THREE.Mesh(this._geometry, this._material);
+  const params = (this._geometry.parameters as { width?: number; height?: number; depth?: number }) || undefined;
+  const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : this._cubeSize / 2;
+  visual.position.set(0, halfHeight, 0);
+  visual.castShadow = true;
+  visual.receiveShadow = true;
+  root.add(visual);
+
+  this._mesh = root;
+  scene.add(this._mesh);
+
+  // Attach a collider to the root (base) so physics uses the grounded position
+  this._collider = colliderManager.attach(this._mesh, this, Config.SHOP_COLLIDER_OPTIONS as ColliderOptions);
 
     // Try to load a more detailed shop model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in

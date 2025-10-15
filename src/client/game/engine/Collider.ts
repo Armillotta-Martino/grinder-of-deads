@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PlayerInstance } from '../instances/PlayerInstance';
+// Owner can be any instance; concrete types are checked at runtime via instanceof
 
 /**
  * Collider types supported by the lightweight collision helper.
@@ -35,7 +35,8 @@ let _idCounter = 1;
  * conservative approximations (AABB) for performance and simplicity.
  */
 export class Collider {
-  // Here i put any to avoid to put all the classes that can use a collider
+  // Owner of this collider (player, zombie, bullet, etc.). Keep typing
+  // minimal to avoid strong coupling between modules.
   private _owner: any;
   get owner(): any {
     return this._owner;
@@ -132,7 +133,7 @@ export class Collider {
     this._debugMesh = value;
   }
 
-  constructor(mesh: THREE.Object3D, owner: any, options?: ColliderOptions) {
+  constructor(mesh: THREE.Object3D, owner?: any, options?: ColliderOptions) {
     this._id = `collider_${_idCounter++}`;
     this._mesh = mesh;
     this._owner = owner;
@@ -271,7 +272,7 @@ export class ColliderManager {
   }
 
   // Attach a collider to a mesh and auto-register it; returns the collider
-  public attach(mesh: THREE.Object3D, owner: any, options?: ColliderOptions): Collider {
+  public attach(mesh: THREE.Object3D, owner?: any, options?: ColliderOptions): Collider {
     const collider = new Collider(mesh, owner, options);
     this.add(collider);
     if (options?.debug || this._debugEnabled) {

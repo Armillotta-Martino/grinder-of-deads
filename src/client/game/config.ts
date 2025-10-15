@@ -302,4 +302,10 @@ export class Config {
   public static readonly BULLET_MATERIAL = new THREE.MeshBasicMaterial({ color: 0xffff00 });
   
   //#endregion
+
+    public static readonly MENU_CAMERA_FOV = 75;
+  public static readonly MENU_CAMERA_NEAR = 0.1;
+  public static readonly MENU_CAMERA_FAR = 1000;
+
+  public static readonly MENU_CAMERA_POSITION = new THREE.Vector3(0, 15, 20);
 }

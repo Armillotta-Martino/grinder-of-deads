@@ -4,7 +4,8 @@ import { ZombieUI } from '../ui/ZombieUI';
 import { Config } from '../config';
 import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 import { PlayerInstance } from './PlayerInstance';
-import { GameEngine } from '../engine/GameEngine';
+import { dbg } from '../../../shared/debug';
+// GameEngine import not required here
 
 /**
  * ZombieInstance
@@ -15,11 +16,61 @@ import { GameEngine } from '../engine/GameEngine';
  */
 export class ZombieInstance {
   private _zombie: Zombie;
-  get zombie(): Zombie {
-    return this._zombie;
+
+  get id(): string {
+    return this._zombie.id;
   }
-  set zombie(value: Zombie) {
-    this._zombie = value;
+
+  // Single setter: accept either a plain Vector3-like object or THREE.Vector3
+  set position(pos: { x: number; y: number; z: number } | THREE.Vector3) {
+    // Detect a Vector3-like object by checking numeric x/y/z properties
+    const maybe = pos as { x?: unknown; y?: unknown; z?: unknown };
+    if (typeof maybe.x === 'number' && typeof maybe.y === 'number' && typeof maybe.z === 'number') {
+      this._zombie.position = { x: maybe.x as number, y: maybe.y as number, z: maybe.z as number };
+      return;
+    }
+
+    // Fallback - assign as-is (TypeScript will help catch invalid usage)
+    this._zombie.position = pos as { x: number; y: number; z: number };
+
+    // Update mesh position to follow the Zombie position
+    this._mesh.position.set(
+      this._zombie.position.x,
+      this._zombie.position.y,
+      this._zombie.position.z
+    );
+  }
+  get position(): { x: number; y: number; z: number } {
+    return this._zombie.position;
+  }
+
+  get health(): number {
+    return this._zombie.health;
+  }
+  set health(hp: number) {
+    this._zombie.health = hp;
+    if (this._zombie.health <= 0) {
+      this.isAlive = false;
+    }
+  }
+
+  get maxHealth(): number {
+    return this._zombie.maxHealth || 0;
+  }
+
+  get damage(): number {
+    return this._zombie.damage || 0;
+  }
+
+  get isAlive(): boolean {
+    return this._zombie.isAlive;
+  }
+  set isAlive(alive: boolean) {
+    this._zombie.isAlive = alive;
+    // Auto-destroy when marked dead
+    if (!alive) {
+      this.destroy(this._mesh.parent as THREE.Scene);
+    }
   }
 
   /* Physics */
@@ -59,16 +110,26 @@ export class ZombieInstance {
     this._health = zombie.health;
     this._prevHealth = this._health;
 
-    // Create a simple placeholder mesh synchronously so callers can attach colliders
-    const placeholder = new THREE.Mesh(this._geometry, this._material);
-    placeholder.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
-    placeholder.name = `zombie_${zombie.id}`;
-    placeholder.castShadow = true;
-    placeholder.receiveShadow = true;
-    this._mesh = placeholder;
+    // Create a root object representing the zombie base (feet). Visual mesh
+    // is offset so the root y is the ground contact point.
+    const root = new THREE.Object3D();
+    root.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
+    root.name = `zombie_${zombie.id}`;
+
+    const visual = new THREE.Mesh(this._geometry, this._material);
+    const params =
+      (this._geometry.parameters as { width?: number; height?: number; depth?: number }) ||
+      undefined;
+    const halfHeight = params && typeof params.height === 'number' ? params.height / 2 : 0.75;
+    visual.position.set(0, halfHeight, 0);
+    visual.castShadow = true;
+    visual.receiveShadow = true;
+    root.add(visual);
+
+    this._mesh = root;
     scene.add(this._mesh);
 
-    // Attach a collider to the zombie mesh and mark it affected by gravity
+    // Attach a collider to the root (base) object and mark it affected by gravity
     const base = Config.ZOMBIE_COLLIDER_OPTIONS;
     const opt: ColliderOptions = { ...base, affectedByGravity: true } as ColliderOptions;
     this._collider = colliderManager.attach(this._mesh, this, opt);
@@ -124,14 +185,13 @@ export class ZombieInstance {
    * Sync visual transform with the authoritative zombie state.
    */
   public updateFromState(camera?: THREE.Camera): void {
-    this._mesh.position.set(this.zombie.position.x, this.zombie.position.y, this.zombie.position.z);
+    this._mesh.position.set(this.position.x, this.position.y, this.position.z);
 
     // Update health bar when the zombie's health changes (delegated to UI helper).
     if (this._hpUI) {
       const now = performance.now();
-      const hp = Math.max(0, Math.min(this.zombie.health, this.zombie.maxHealth || 1));
-      const ratio =
-        this.zombie.maxHealth && this.zombie.maxHealth > 0 ? hp / this.zombie.maxHealth : 0;
+      const hp = Math.max(0, Math.min(this.health, this.maxHealth || 1));
+      const ratio = this.maxHealth && this.maxHealth > 0 ? hp / this.maxHealth : 0;
 
       // If health decreased, show the bar for 2 seconds
       if (hp < this._prevHealth) {
@@ -152,7 +212,7 @@ export class ZombieInstance {
     const attackCooldown = this._attackCooldown;
 
     if (now - last >= attackCooldown) {
-      const damage = this.zombie.damage ?? 5;
+      const damage = this.damage ?? 5;
       this._lastAttackTime = now;
 
       // Apply damage directly to the PlayerInstance state
@@ -185,15 +245,34 @@ export class ZombieInstance {
   public update(delta: number): void {
     if (this._mixer) this._mixer.update(delta);
 
-    const gameEngineInstance = GameEngine.getInstance();
-    const gameState = gameEngineInstance.getGameState();
-    // Check collision with each alive player
-    for (const p of gameState.players) {
-      if (!p.isAlive) continue;
-      const pInst = gameEngineInstance.getPlayerInstance(p.id);
-      if (!pInst) continue;
-      if (this.collider.intersects(pInst.collider)) {
-        this.attack(pInst);
+    // Check for collisions
+    this._handleCollisions();
+  }
+
+  private _handleCollisions(): void {
+    const colliders = colliderManager.getAll();
+    for (const col of colliders) {
+      if (!col) continue;
+      // Skip self
+      if (col.id === this._collider?.id) continue;
+
+      // Use the Collider.intersects() helper for a correct intersection test
+      try {
+        if (!this._collider) continue;
+        if (!this._collider.intersects(col)) continue;
+      } catch (e) {
+        // If intersects throws for any reason, skip
+        continue;
+      }
+
+      const owner = col.owner;
+      dbg('Zombie attacking player');
+      dbg(`Zombie collider ${this._collider?.id} hit collider ${col.id}`);
+      dbg(`Collider owner: ${owner}`);
+      // If owner is a PlayerInstance (compare at runtime), attack the player
+      if (owner && typeof owner === 'object' && owner instanceof PlayerInstance) {
+        const pInstance = owner as PlayerInstance;
+        if (pInstance.isAlive) this.attack(pInstance);
       }
     }
   }

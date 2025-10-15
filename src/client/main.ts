@@ -6,14 +6,20 @@ import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
 import { WeaponsManager } from './game/Weapons';
 import { colliderManager } from './game/engine/Collider';
+import { Config } from './game/config';
 
 // Game setup
 const _canvas = document.getElementById('bg') as HTMLCanvasElement;
 const _scene = new THREE.Scene();
 _scene.background = new THREE.Color(0x0a0a0a); // Darker background for zombie game
 
-const _camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-_camera.position.set(0, 15, 20);
+const _menuCamera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera(
+    Config.MENU_CAMERA_FOV,
+    window.innerWidth / window.innerHeight,
+    Config.MENU_CAMERA_NEAR,
+    Config.MENU_CAMERA_FAR
+  );
+_menuCamera.position.set(Config.MENU_CAMERA_POSITION.x, Config.MENU_CAMERA_POSITION.y, Config.MENU_CAMERA_POSITION.z);
 
 const _renderer = new THREE.WebGLRenderer({ antialias: true, canvas: _canvas });
 _renderer.setPixelRatio(window.devicePixelRatio ?? 1);
@@ -25,13 +31,13 @@ _renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Resize handler
 window.addEventListener('resize', () => {
   const { innerWidth, innerHeight } = window;
-  _camera.aspect = innerWidth / innerHeight;
-  _camera.updateProjectionMatrix();
+  _menuCamera.aspect = innerWidth / innerHeight;
+  _menuCamera.updateProjectionMatrix();
   _renderer.setSize(innerWidth, innerHeight);
 });
 
 // Initialize game systems
-const _gameEngine = GameEngine.getInstance(_scene, _camera, _renderer);
+const _gameEngine = GameEngine.getInstance(_scene, _menuCamera, _renderer);
 
 // Toggle debug logs here
 setDebug(true);
@@ -41,7 +47,7 @@ const _localPlayer: Player = {
   id: `player_${Date.now()}`,
   username: 'Player1',
   // I put the player a bit above ground to avoid mesh under the floor
-  position: { x: 0, y: 3, z: 0 },
+  position: { x: 0, y: 15, z: 0 },
   rotation: { x: 0, y: 0, z: 0 },
   health: 100,
   maxHealth: 100,
@@ -65,12 +71,27 @@ const _gameUI = new GameUI(_gameEngine.getGameState());
 const _playerInstance = _gameEngine.getPlayerInstance(_localPlayer.id);
 if (!_playerInstance) throw new Error('PlayerInstance not found after addPlayer');
 
+// Create player controller to handle inputs and camera
 const _playerController = new PlayerController(
   _playerInstance,
-  _camera,
   _scene,
   _gameUI
 );
+
+// Switch the engine to render from the player's camera now that it's initialized
+_gameEngine.setActiveCamera(_playerInstance.camera);
+
+// Also update active camera on resize
+window.addEventListener('resize', () => {
+  const { innerWidth, innerHeight } = window;
+  try {
+    const active = _gameEngine.getActiveCamera();
+    active.aspect = innerWidth / innerHeight;
+    active.updateProjectionMatrix();
+  } catch (e) {
+    // ignore if engine not initialized
+  }
+});
 
 // Start the first wave
 setTimeout(() => {
