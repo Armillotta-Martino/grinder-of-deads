@@ -71,6 +71,10 @@ export class WeaponInstance {
     return this._template.fireRate;
   }
 
+  get shootSound(): string {
+    return this._template.shootSound;
+  }
+
   /**
    * Constructor
    * @param template WeaponDefinition template to instantiate from

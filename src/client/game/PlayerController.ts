@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { dbg } from '../../shared/debug';
 import { GameUI } from './ui/GameUI';
+import { Settings } from './Settings';
 import { PlayerInstance } from './instances/PlayerInstance';
 import { colliderManager } from './engine/Collider';
-import { GameEngine } from './engine/GameEngine';
 import { Config } from './config';
 import { ShopItem } from '../../shared/types/game';
 import { BulletInstance } from './instances/BulletInstance';
+import { AudioManager } from './audio/AudioManager';
 
 /**
  * PlayerController
@@ -45,11 +46,7 @@ export class PlayerController {
   private readonly r_minCameraAngleY: number = Config.PLAYER_DEFAULT_MIN_CAMERA_ANGLE_Y;
   private readonly r_maxCameraAngleY: number = Config.PLAYER_DEFAULT_MAX_CAMERA_ANGLE_Y;
 
-  constructor(
-    instance: PlayerInstance,
-    scene: THREE.Scene,
-    gameUI: GameUI
-  ) {
+  constructor(instance: PlayerInstance, scene: THREE.Scene, gameUI: GameUI) {
     this._instance = instance;
     this._scene = scene;
     this._gameUI = gameUI;
@@ -78,9 +75,11 @@ export class PlayerController {
 
     window.addEventListener('mousemove', (e) => {
       if (this._isDragging) {
-        // Handle camera rotation when isDragging
-        this._cameraAngleX -= e.movementX * this._instance.cameraSensitivity;
-        this._cameraAngleY -= e.movementY * this._instance.cameraSensitivity;
+        // Handle camera rotation when isDragging (read live sensitivity)
+        this._cameraAngleX -=
+          e.movementX * (Settings.cameraSensitivity ?? this._instance.cameraSensitivity);
+        this._cameraAngleY -=
+          e.movementY * (Settings.cameraSensitivity ?? this._instance.cameraSensitivity);
 
         // Clamp vertical rotation to a user-friendly range
         this._cameraAngleY = Math.max(
@@ -139,7 +138,6 @@ export class PlayerController {
         } catch (err) {
           console.error('error during shop click raycast', err);
         }
-
       } else if (e.button === 2) {
         this._isDragging = false;
         try {
@@ -200,7 +198,12 @@ export class PlayerController {
     const playerCollider = colliderManager.getByMesh(playerMesh);
     if (!playerCollider) return;
 
-    const shopCollider = all.find(c => c.mesh && (c.mesh.name === 'shop_instance' || c.mesh.parent?.name === 'shop_instance') && c.isTrigger);
+    const shopCollider = all.find(
+      (c) =>
+        c.mesh &&
+        (c.mesh.name === 'shop_instance' || c.mesh.parent?.name === 'shop_instance') &&
+        c.isTrigger
+    );
 
     if (shopCollider && shopCollider.intersects(playerCollider)) {
       // open shop UI
@@ -214,7 +217,8 @@ export class PlayerController {
   private _handleMovement(deltaTime: number): void {
     if (!this._instance.isAlive) return;
 
-    const moveSpeed = Config.PLAYER_WALK_SPEED;
+    // Read live movement speed so Settings changes apply immediately
+    const moveSpeed = Settings.playerWalkSpeed ?? Config.PLAYER_WALK_SPEED;
     const velocity = new THREE.Vector3(0, 0, 0);
 
     // WASD movement
@@ -336,7 +340,9 @@ export class PlayerController {
       targetPoint = intersects[0]!.point.clone();
     } else {
       // no hit: use a far-away point along the camera ray
-      targetPoint = raycaster.ray.origin.clone().add(raycaster.ray.direction.clone().multiplyScalar(1000));
+      targetPoint = raycaster.ray.origin
+        .clone()
+        .add(raycaster.ray.direction.clone().multiplyScalar(1000));
     }
 
     // Player world position (use mesh world position so it matches collider/visuals)
@@ -377,6 +383,11 @@ export class PlayerController {
     }
     dbg('bullet created');
 
+    // Play shoot audio (fire and forget)
+    const shootSound = this._instance.equippedWeapon.shootSound;
+    // AudioManager.playUrl will load/cache/play and fallback to synth if necessary
+    void AudioManager.getInstance().playUrl(shootSound);
+
     // Add to scene
     this._scene.add(bullet.mesh);
     dbg('bullet added to scene');
@@ -411,11 +422,11 @@ export class PlayerController {
     this._instance.camera.lookAt(this._instance.position.x, lookAtY, this._instance.position.z);
     // Update the player rotation
     //this.player.rotation = new THREE.Vector3(0, this.camera.rotation.y, 0);
-    dbg('camera', {
+    /*dbg('camera', {
       x: this._instance.camera.position.x,
       y: this._instance.camera.position.y,
       z: this._instance.camera.position.z,
-    });
+    });*/
   }
 
   public takeDamage(damage: number): void {

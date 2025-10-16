@@ -16,6 +16,7 @@ import { ZombieInstance } from '../instances/ZombieInstance';
 import { BulletInstance } from '../instances/BulletInstance';
 import { ArenaInstance } from '../instances/ArenaInstance';
 import { ShopInstance } from '../instances/ShopInstance';
+import { AudioManager } from '../audio/AudioManager';
 import { Config } from '../config';
 
 export class GameEngine {
@@ -236,6 +237,8 @@ export class GameEngine {
       maxHealth: this._getZombieHealth(zombieType ?? ZombieType.BASIC, mutations),
       speed: this._getZombieSpeed(zombieType ?? ZombieType.BASIC, mutations),
       damage: this._getZombieDamage(zombieType ?? ZombieType.BASIC, mutations),
+      idleSound: Config.ZOMBIE_IDLE_SOUND,
+      idleSoundVolume: Config.ZOMBIE_IDLE_SOUND_VOLUME,
       mutations,
       isAlive: true,
     };
@@ -323,8 +326,41 @@ export class GameEngine {
     this._updateZombies(deltaTime);
     this._updateGameState(deltaTime);
     this._updateAnimations(deltaTime);
+    this._updateAudio();
+
     // Perform collision resolution to prevent overlap
     this._resolveCollisions();
+  }
+
+  private _updateAudio(): void {
+        // Update audio attenuation for active looping sources based on the active camera (listener)
+    try {
+      // Prefer the player mesh position when the active camera belongs to a PlayerInstance.
+      // Find a player instance whose camera is the active camera and use its mesh position
+      let listenerPos: { x: number; y: number; z: number } | undefined;
+
+      try {
+        const playerEntry = Array.from(this._players.values()).find((p) => p.camera === this._activeCamera);
+        if (playerEntry) {
+          const mesh = playerEntry.getMesh();
+          listenerPos = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
+        }
+      } catch (_err) {
+        // ignore
+      }
+
+      // fallback to camera position
+      if (!listenerPos && this._activeCamera) {
+        const c = this._activeCamera.position;
+        listenerPos = { x: c.x, y: c.y, z: c.z };
+      }
+
+      if (listenerPos) {
+        AudioManager.getInstance().updateAllLoopVolumes(listenerPos);
+      }
+    } catch (e) {
+      // ignore audio update failures
+    }
   }
 
   private _applyGravity(deltaTime: number): void {

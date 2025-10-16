@@ -68,6 +68,9 @@ export interface WeaponDefinition {
   readonly unlocked?: boolean;
   readonly cost?: number;
   readonly description?: string;
+  // Optional URL to a shoot sound sample (client will load and play this when firing)
+  readonly shootSound: string;
+  readonly shootSoundVolume: number;
   // Optional gameplay flags (e.g. hitscan vs projectile)
   readonly isProjectile?: boolean;
   readonly projectileSpeed: number;
@@ -119,6 +122,8 @@ export interface Zombie {
   speed: number;
   // optional damage for some zombie types
   damage?: number;
+  idleSound: string;
+  idleSoundVolume: number;
   isAlive: boolean;
   mutations?: ZombieMutation[];
 }

@@ -5,6 +5,7 @@ import { Config } from '../config';
 import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
 import { PlayerInstance } from './PlayerInstance';
 import { dbg } from '../../../shared/debug';
+import { AudioManager } from '../audio/AudioManager';
 // GameEngine import not required here
 
 /**
@@ -160,6 +161,9 @@ export class ZombieInstance {
     );
     this._hpUI.attachTo(this._rootMesh);
 
+    // Start to play idle sound loop
+    //this._playIdleSoundLoop();
+
     // Try to load a more detailed zombie model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
     // place until the model is ready so colliders remain valid.
@@ -246,7 +250,44 @@ export class ZombieInstance {
   }
 
   public destroy(scene: THREE.Scene): void {
+    // Stop idle sound loop
+    this._stopIdleSoundLoop();
+    try {
+      // remove collider if attached
+      if (this._collider) {
+        colliderManager.removeById(this._collider.id);
+      } else {
+        // fallback: remove by mesh reference
+        colliderManager.removeByMesh(this.mesh);
+      }
+    } catch (e) {
+      // ignore
+    }
+    // Remove mesh from scene
     scene.remove(this.mesh);
+  }
+
+  /**
+   * Sounds
+   */
+
+  private _playIdleSoundLoop(): void {
+  const idleSound = this._zombie.idleSound;
+    const idleSoundVolume = this._zombie.idleSoundVolume;
+    // AudioManager.playUrl will load/cache/play and fallback to synth if necessary
+    void AudioManager.getInstance().playLoopAt(idleSound, {
+      // pass the live mesh so AudioManager can read .position each frame
+      pos: this.mesh,
+      maxDistance: 20,
+      // omit curve to use default
+      volume: Math.max(0, Math.min(100, Math.floor((idleSoundVolume ?? 1) * 100))),
+    });
+  }
+
+  private _stopIdleSoundLoop(): void {
+    const idleSound = this._zombie.idleSound;
+  // use a type-assertion to avoid linter type mismatch warnings while keeping runtime behavior
+  void (AudioManager.getInstance() as unknown as { stopLoop: (s: string) => void }).stopLoop(idleSound);
   }
 
   /**

@@ -248,9 +248,16 @@ export class BulletInstance {
   public destroy(): void {
     // Remove bullet mesh from scene
     this._mesh.parent?.remove(this._mesh);
-    // Remove collider
-    if (this._collider) {
-      colliderManager.removeById(this._collider.id);
+    try {
+      // remove collider if attached
+      if (this._collider) {
+        colliderManager.removeById(this._collider.id);
+      } else {
+        // fallback: remove by mesh reference
+        colliderManager.removeByMesh(this.mesh);
+      }
+    } catch (e) {
+      // ignore
     }
 
     // Remove from game engine management

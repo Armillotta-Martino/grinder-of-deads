@@ -69,6 +69,9 @@ export class Config {
 
   public static readonly ZOMBIE_SPAWN_INTERVAL_MS = 1000;
 
+  public static readonly ZOMBIE_IDLE_SOUND = 'sounds/effects/zombie_idle.mp3';
+  public static readonly ZOMBIE_IDLE_SOUND_VOLUME = 100; // Volume 0-100
+
   public static readonly ZOMBIE_SPAWN_HEIGHT = 1;
 
   public static readonly ZOMBIE_DEFAULT_GEOMETRY = new THREE.BoxGeometry(1, 1.5, 1);
@@ -265,6 +268,8 @@ export class Config {
     unlocked: true,
     cost: 0,
     description: 'Standard issue sidearm',
+    shootSound: 'sounds/effects/pistol_shot.mp3',
+    shootSoundVolume: 1.0,
     isProjectile: true,
     projectileSpeed: 50,
     maxProjectileDistance: 5000,
@@ -284,6 +289,8 @@ export class Config {
     unlocked: false,
     cost: 100,
     description: 'Standard issue sidearm',
+    shootSound: 'sounds/effects/pistol_2_shot.wav',
+    shootSoundVolume: 1.0,
     isProjectile: true,
     projectileSpeed: 50,
     maxProjectileDistance: 5000,
