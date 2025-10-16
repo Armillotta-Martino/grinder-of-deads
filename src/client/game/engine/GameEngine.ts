@@ -26,6 +26,28 @@ export class GameEngine {
   private _renderer: THREE.WebGLRenderer;
   private _gameState: GameState;
 
+  // States of the game
+  private _isGameStarted: boolean = false;
+    get isGameStarted(): boolean {
+    return this._isGameStarted;
+  }
+  set isGameStarted(value: boolean) {
+    this._isGameStarted = value;
+  }
+
+  private _isGamePaused: boolean = false;
+  get isGamePaused(): boolean {
+    return this._isGamePaused;
+  }
+
+  private _isGameOver: boolean = false;
+  get isGameOver(): boolean {
+    return this._isGameOver;
+  }
+  set isGameOver(value: boolean) {
+    this._isGameOver = value;
+  }
+
   private _players: Map<string, PlayerInstance> = new Map();
   private _zombies: Map<string, ZombieInstance> = new Map();
   private _bullets: Set<BulletInstance> = new Set();
@@ -33,8 +55,6 @@ export class GameEngine {
 
   private _lastUpdateTime: number = 0;
   private _animationId: number = 0;
-  // Whether the engine is currently paused (skip updates/spawns)
-  private _paused: boolean = false;
   // debug group for transient bullet debug points
   private _bulletDebugGroup?: THREE.Group;
   private _bulletDebugEnabled: boolean = false;
@@ -166,11 +186,11 @@ export class GameEngine {
   }
 
   public pause(): void {
-    this._paused = true;
+    this._isGamePaused = true;
   }
 
   public resume(): void {
-    this._paused = false;
+    this._isGamePaused = false;
   }
 
   private _generateWave(waveNumber: number): Wave {
@@ -196,10 +216,6 @@ export class GameEngine {
     for (let i = 0; i < currentWave.zombieCount; i++) {
       const delay = i * Config.ZOMBIE_SPAWN_INTERVAL_MS;
       setTimeout(() => {
-        // If paused, don't spawn; the resume will not retroactively spawn missed
-        // zombies in this simple design. For a stricter behavior we could
-        // queue/reschedule spawns on resume.
-        if (this._paused) return;
         this._spawnSingleZombie();
       }, delay);
     }
@@ -296,7 +312,9 @@ export class GameEngine {
   }
 
   public update(deltaTime: number): void {
-    if (this._paused) return;
+    // Skip updates if the game is paused
+    if (this.isGamePaused) return;
+    
     // Apply gravity first so vertical positions are up-to-date
     this._applyGravity(deltaTime);
 
@@ -753,6 +771,7 @@ export class GameEngine {
   }
 
   public start(): void {
+    // Start the game and resume loop
     this._animate();
   }
 

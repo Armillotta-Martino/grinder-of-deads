@@ -3,6 +3,9 @@ import { GameEngine } from './game/engine/GameEngine';
 import { PlayerController } from './game/PlayerController';
 import { GameUI } from './game/ui/GameUI';
 import { MenuUI } from './game/ui/MenuUI';
+import { SettingsUI } from './game/ui/SettingsUI';
+import { PauseUI } from './game/ui/PauseUI';
+import { AudioManager } from './game/audio/AudioManager';
 import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
 import { WeaponsManager } from './game/Weapons';
@@ -14,6 +17,7 @@ const _canvas = document.getElementById('bg') as HTMLCanvasElement;
 const _scene = new THREE.Scene();
 _scene.background = new THREE.Color(0x0a0a0a); // Darker background for zombie game
 
+// Menu camera setup
 const _menuCamera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera(
   Config.MENU_CAMERA_FOV,
   window.innerWidth / window.innerHeight,
@@ -69,26 +73,68 @@ const _localPlayer: Player = {
 // Add player to game
 _gameEngine.addPlayer(_localPlayer);
 
+/**
+ * UI
+ */
+
 // Create player controller and UI
 const _gameUI = new GameUI(_gameEngine.getGameState());
+
+// Settings panel (singleton for this page)
+const settingsUI = new SettingsUI((newSettings) => {
+  // propagate to global window copy for quick access; PlayerController can read window.gameSettings
+  try {
+    window.gameSettings = { ...newSettings };
+  } catch (e) {
+    // ignore
+  }
+});
+
+// When settings panel is closed, return to menu
+settingsUI.setOnClose(() => {
+  _menu.show();
+});
 
 // Create main menu and wire basic callbacks
 const _menu = new MenuUI({
   onStart: () => {
     _menu.hide();
-    // Start the game and resume loop
-    _isGameStarted = true;
+    // Start the game
+    _gameEngine.isGameStarted = true;
     _gameEngine.start();
     // Kick off the first wave after a short delay so the player sees the UI
     setTimeout(() => _gameEngine.startWave(1), 500);
   },
   onSettings: () => {
     _menu.hide();
-    alert('Settings: Adjust your preferences here');
+    try {
+      settingsUI.show();
+    } catch (e) {
+      alert('Settings: Adjust your preferences here');
+    }
   },
   onCredits: () => {
     alert('Credits: Created by the team');
   },
+});
+
+// Pause UI (shown when game is running)
+const pauseUI = new PauseUI({
+  onResume: () => {
+    // unpause engine
+    try { _gameEngine.resume(); } catch (e) { console.warn('Failed to resume engine', e); }
+  },
+  onSettings: () => {
+    pauseUI.hide();
+    settingsUI.show();
+  },
+  onQuit: () => {
+    // stop game and return to main menu
+    try {
+      _gameEngine.pause();
+    } catch (e) { console.warn('Failed to pause engine on quit', e); }
+    _menu.show();
+  }
 });
 
 // Show menu on startup
@@ -119,9 +165,6 @@ window.addEventListener('resize', () => {
 // NOTE: do not start the game automatically. The menu Start button will
 // set `_isGameStarted = true` and start the engine / waves.
 
-// Game started flag (menu controls this)
-let _isGameStarted = false;
-
 // Game loop
 let _lastTime = performance.now();
 
@@ -132,14 +175,15 @@ function _gameLoop(): void {
   const deltaTime = Math.min((currentTime - _lastTime) / 1000, 0.05);
   _lastTime = currentTime;
 
-    // Render only the menu camera so the menu remains responsive
-    try {
-      _renderer.render(_scene, _menuCamera);
-    } catch (e) {
-      // ignore render errors
-    }
+  // Render only the menu camera so the menu remains responsive
+  try {
+    _renderer.render(_scene, _menuCamera);
+  } catch (e) {
+    // ignore render errors
+  }
 
-  if (_isGameStarted) {
+  // Check if the game has started and is not paused
+  if (_gameEngine.isGameStarted && !_gameEngine.isGamePaused) {
     // Update game systems only after the player pressed Start
     _gameEngine.update(deltaTime);
     _playerController.update(deltaTime);
@@ -158,6 +202,20 @@ function _gameLoop(): void {
 _gameEngine.start();
 _gameLoop();
 
+// Ensure AudioContext starts after first user gesture (unlocked state in browsers)
+const _ensureAudioOnce = async (): Promise<void> => {
+  try {
+    await AudioManager.getInstance().ensureStarted();
+  } catch (e) {
+    console.warn('Audio unlock failed', e);
+  } finally {
+    window.removeEventListener('click', _ensureAudioOnce as EventListenerOrEventListenerObject);
+    window.removeEventListener('keydown', _ensureAudioOnce as EventListenerOrEventListenerObject);
+  }
+};
+window.addEventListener('click', _ensureAudioOnce as EventListenerOrEventListenerObject);
+window.addEventListener('keydown', _ensureAudioOnce as EventListenerOrEventListenerObject);
+
 // Debug toggle for colliders - press 'c' to toggle
 window.addEventListener('keydown', (e) => {
   // Toggle collider debug meshes and bullet debug with 'c'
@@ -175,6 +233,14 @@ window.addEventListener('keydown', (e) => {
 
   // Toggle main menu with ESC
   if (e.key === 'Escape') {
-    _menu.toggle();
+    // Pause or resume the game when toggling the menu
+    if (_gameEngine.isGamePaused) {
+      _gameEngine.resume();
+    } else {
+      _gameEngine.pause();
+    }
+
+    // Show or hide the pause menu UI
+    pauseUI.toggle();
   }
 });
