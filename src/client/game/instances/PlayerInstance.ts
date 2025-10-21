@@ -5,14 +5,19 @@ import { colliderManager } from '../engine/collider/ColliderManager';
 import { ColliderOptions } from '../engine/collider/ColliderOptions';
 import { ColliderType } from '../engine/collider/ColliderType';
 import { WeaponInstance } from './WeaponInstance';
-import { WeaponsManager } from '../Weapons';
+import { WeaponsManager } from '../engine/weapon/WeaponManager';
 import { Config } from '../config';
 
+/**
+ * PlayerInstance
+ *
+ * Runtime wrapper for a Player entity. Keeps mutable state (position, health, etc.)
+ */
 export class PlayerInstance {
-  /* General */
+  /** Player data */
   private _player: Player;
 
-  // Single setter: accept either a plain Vector3-like object or THREE.Vector3
+  /** Set the player position */
   set position(pos: { x: number; y: number; z: number } | THREE.Vector3) {
     // Detect a Vector3-like object by checking numeric x/y/z properties
     const maybe = pos as { x?: unknown; y?: unknown; z?: unknown };
@@ -31,10 +36,12 @@ export class PlayerInstance {
       this._player.position.z
     );
   }
+  /** Get the player position */
   get position(): { x: number; y: number; z: number } {
     return this._player.position;
   }
 
+  /** Set the player rotation */
   set rotation(rot: { x: number; y: number; z: number } | THREE.Vector3) {
     // Detect a Vector3-like object by checking numeric x/y/z properties
     const maybe = rot as { x?: unknown; y?: unknown; z?: unknown };
@@ -53,39 +60,48 @@ export class PlayerInstance {
       this._player.rotation.z
     );
   }
+  /** Get the player rotation */
   get rotation(): { x: number; y: number; z: number } {
     return this._player.rotation;
   }
 
+  /** Get the player size */
   get size(): { x: number; y: number; z: number } {
     const bbox = new THREE.Box3().setFromObject(this._visualMesh);
     const sizeVec = bbox.getSize(new THREE.Vector3());
     return { x: sizeVec.x, y: sizeVec.y, z: sizeVec.z };
   }
 
+  /** Set the player alive state */
   set isAlive(alive: boolean) {
     this._player.isAlive = alive;
   }
+  /** Get the player alive state */
   get isAlive(): boolean {
     return this._player.isAlive;
   }
 
+  /** Get the player ID */
   get id(): string {
     return this._player.id;
   }
 
+  /** Get the player health */
   get health(): number {
     return this._player.health;
   }
+  /** Set the player health */
   set health(hp: number) {
     this._player.health = hp;
   }
 
-  /* Weapon */
+  /** Weapon manager */
   private _weaponManager: WeaponsManager = new WeaponsManager();
+  /** Get the currently equipped weapon */
   get equippedWeapon(): WeaponInstance {
     return this._weaponManager.currentWeapon;
   }
+  /** Set the currently equipped weapon */
   set equippedWeapon(weapon: WeaponInstance) {
     // Set the current equipped WeaponInstance
     this._weaponManager.currentWeapon = weapon;
@@ -93,59 +109,72 @@ export class PlayerInstance {
     this._player.weapon = weapon.state;
   }
 
-  /* Camera */
-  // Create a dedicated camera for this player instance
+  /** Player camera */
   private _camera: THREE.PerspectiveCamera = new THREE.PerspectiveCamera(
     Config.PLAYER_CAMERA_FOV,
     window.innerWidth / window.innerHeight,
     Config.PLAYER_CAMERA_NEAR,
     Config.PLAYER_CAMERA_FAR
   );
+  /** Get the player camera */
   get camera(): THREE.PerspectiveCamera {
     return this._camera;
   }
 
+  /** Player camera sensitivity */
   private _cameraSensitivity: number = Config.PLAYER_CAMERA_SENSITIVITY;
+  /** Get the player camera sensitivity */
   get cameraSensitivity(): number {
     return this._cameraSensitivity;
   }
+  /** Set the player camera sensitivity */
   set cameraSensitivity(value: number) {
     this._cameraSensitivity = value;
   }
 
+  /** Player camera distance */
   private _cameraDistance: number = Config.PLAYER_CAMERA_DEFAULT_DISTANCE;
+  /** Get the player camera distance */
   get cameraDistance(): number {
     return this._cameraDistance;
   }
+  /** Set the player camera distance */
   set cameraDistance(value: number) {
     this._cameraDistance = value;
   }
 
+  /** Player camera height */
   private _cameraHeight: number = Config.PLAYER_CAMERA_DEFAULT_HEIGHT;
+  /** Get the player camera height */
   get cameraHeight(): number {
     return this._cameraHeight;
   }
+  /** Set the player camera height */
   set cameraHeight(value: number) {
     this._cameraHeight = value;
   }
 
-  /* Physics */
+  /** Player collider */
   private _collider!: ColliderInstance;
+  /** Get the player collider */
   get collider(): ColliderInstance {
     return this._collider!;
   }
 
+  /** Root mesh */
   private _rootMesh: THREE.Object3D;
+  /** Get the player mesh */
   get mesh(): THREE.Object3D {
     return this._rootMesh;
   }
 
+  /** Player visual mesh */
   private _visualMesh: THREE.Object3D;
 
+  /** Player geometry */
   private _geometry: THREE.BoxGeometry = Config.PLAYER_DEFAULT_GEOMETRY;
+  /** Player material */
   private _material: THREE.MeshStandardMaterial = Config.PLAYER_DEFAULT_MATERIAL;
-
-  // Player gravity will be handled by the collider-based gravity system.
 
   /**
    * Constructor
@@ -194,6 +223,7 @@ export class PlayerInstance {
       sizeVec.z / 2
     );
 
+    // Set collider offset to center on visual mesh
     const opt: ColliderOptions = {
       ...base,
       type: ColliderType.BOX,
@@ -241,7 +271,7 @@ export class PlayerInstance {
   }
 
   /**
-   * Sync the mesh transform with the authoritative Player state.
+   * Update the mesh transform to match the player state
    */
   public updateFromState(): void {
     this.mesh.position.set(
@@ -254,13 +284,6 @@ export class PlayerInstance {
       this._player.rotation.y,
       this._player.rotation.z
     );
-  }
-
-  /**
-   * Compatibility helper used by collider manager and callers that expect a getMesh() method.
-   */
-  public getMesh(): THREE.Object3D {
-    return this.mesh;
   }
 
   /**

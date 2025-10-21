@@ -12,6 +12,9 @@ import {
 import { ColliderOptions } from './engine/collider/ColliderOptions';
 import { ColliderType } from './engine/collider/ColliderType';
 
+/**
+ * Game configuration constants
+ */
 export class Config {
   public static readonly INITIAL_GAME_STATE = {
     gameId: `game_${Date.now()}`,

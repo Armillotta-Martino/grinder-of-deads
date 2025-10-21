@@ -23,31 +23,45 @@ import { AudioInstance } from './engine/audio/AudioInstance';
  * focuses on direct player interactions and local view.
  */
 export class PlayerController {
+  /** The player instance being controlled */
   private _instance: PlayerInstance;
 
+  /** The scene the player is in */
   private _scene: THREE.Scene;
+  /** The set of currently pressed keys */
   private _keys: Set<string> = new Set();
+  /** The current mouse position in normalized device coordinates (-1 to +1) */
   private _mousePosition: THREE.Vector2 = new THREE.Vector2();
+  
+  /** The game UI instance */
   private _gameUI: GameUI;
 
-  // Input state
+  /** Whether the player is currently dragging the mouse */
   private _isDragging: boolean = false;
+  /** Whether the player is currently shooting */
   private _isShooting: boolean = false;
 
-  // Expose the controlled player's camera for external use (e.g. GameEngine)
+  /** The player's camera */
   get camera(): THREE.PerspectiveCamera {
     return this._instance.camera;
   }
 
+  /** The audio instance for shooting sounds */
   private _audioInstanceShoot : AudioInstance;
 
-  // Camera controls
-  private _cameraAngleX: number = 0; // Horizontal rotation
-  private _cameraAngleY: number = 0; // Vertical rotation
+  /** The player's camera angle */
+  private _cameraAngleX: number = 0;
+  private _cameraAngleY: number = 0;
   // Camera elevation limits (radians). Prevent camera from going too far up/down.
   private readonly r_minCameraAngleY: number = Config.PLAYER_DEFAULT_MIN_CAMERA_ANGLE_Y;
   private readonly r_maxCameraAngleY: number = Config.PLAYER_DEFAULT_MAX_CAMERA_ANGLE_Y;
 
+  /**
+   * Creates an instance of the PlayerController
+   * @param instance The player instance being controlled
+   * @param scene The scene the player is in
+   * @param gameUI The game UI instance
+   */
   constructor(instance: PlayerInstance, scene: THREE.Scene, gameUI: GameUI) {
     this._instance = instance;
     this._scene = scene;
@@ -59,6 +73,9 @@ export class PlayerController {
     this._audioInstanceShoot = new AudioInstance(shootSound.url, { owner: this });
   }
 
+  /**
+   * Sets up input event listeners for the player
+   */
   private _setupInput(): void {
     // Keyboard input
     window.addEventListener('keydown', (e) => {
@@ -171,9 +188,8 @@ export class PlayerController {
   }
 
   /**
-   * Return true when the game should accept shooting input. We block shooting
-   * when the document/window does not have focus or when an input-like DOM
-   * element (input, textarea, select, or contentEditable element) has focus.
+   * Checks if the player can shoot
+   * @returns True if the player can shoot, false otherwise
    */
   private _canShoot(): boolean {
     try {
@@ -194,6 +210,10 @@ export class PlayerController {
     }
   }
 
+  /**
+   * Checks if the player is in proximity to a shop
+   * @returns True if the player is near a shop, false otherwise
+   */
   private _checkShopProximity(): void {
     // If player not alive or no mesh, do nothing
     if (!this._instance.isAlive) return;
@@ -220,6 +240,11 @@ export class PlayerController {
     }
   }
 
+  /**
+   * Handles player movement input
+   * @param deltaTime The time since the last update
+   * @returns 
+   */
   private _handleMovement(deltaTime: number): void {
     if (!this._instance.isAlive) return;
 
@@ -287,7 +312,8 @@ export class PlayerController {
   }
 
   /**
-   * Handle shooting
+   * Handles player shooting
+   * @returns 
    */
   private _handleShooting(): void {
     if (!this._instance.isAlive || !this._isShooting) return;
@@ -315,7 +341,8 @@ export class PlayerController {
   }
 
   /**
-   * Start reloading the weapon
+   * Starts reloading the weapon
+   * @returns 
    */
   private _startReload(): void {
     if (this._instance.equippedWeapon.isReloading) return;
@@ -331,6 +358,9 @@ export class PlayerController {
     }, this._instance.equippedWeapon.reloadTime * 1000);
   }
 
+  /**
+   * Handles player shooting
+   */
   private _shoot(): void {
     // Create a BulletInstance class aimed at the mouse cursor.
     // Build a ray from the camera through the normalized mouse coordinates to determine the aiming target,
@@ -400,6 +430,9 @@ export class PlayerController {
     dbg('bullet added to scene');
   }
 
+  /**
+   * Updates the player camera position and orientation
+   */
   private _updateCamera(): void {
     // Camera spherical coordinates: cameraAngleX = azimuth (around Y), cameraAngleY = elevation
     const distance = Config.PLAYER_CAMERA_DISTANCE;
@@ -436,6 +469,11 @@ export class PlayerController {
     });*/
   }
 
+  /**
+   * Handles player taking damage
+   * @param damage The amount of damage to apply
+   * @returns 
+   */
   public takeDamage(damage: number): void {
     if (!this._instance.isAlive) return;
 
@@ -448,6 +486,9 @@ export class PlayerController {
     }
   }
 
+  /**
+   * Handles player death
+   */
   private _onPlayerDeath(): void {
     // Change player color to indicate death
     const mesh = this._instance.mesh as THREE.Mesh;

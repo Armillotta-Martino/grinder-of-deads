@@ -1,8 +1,11 @@
+export * from '../collider/ColliderOptions';
 import * as THREE from 'three';
 import { ColliderType } from "./ColliderType";
 import { ColliderInstance } from './ColliderInstance';
 
-// Shared options used when attaching/creating colliders
+/**
+ * Options for creating a collider
+ */
 export interface ColliderOptions {
   type?: ColliderType;
   radius?: number;

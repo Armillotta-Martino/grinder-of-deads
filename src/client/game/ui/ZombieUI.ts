@@ -8,12 +8,23 @@ import * as THREE from 'three';
  * logic and allows reuse if we later want to change the appearance.
  */
 export class ZombieUI {
+  /** The group containing the health bar meshes */
   private _group: THREE.Group;
+  /** The background mesh of the health bar */
   private _bg: THREE.Mesh;
+  /** The foreground mesh of the health bar */
   private _fg: THREE.Mesh;
+  /** Width and height of the bar for positioning calculations */
   private _barWidth: number;
+  /** Height of the bar for positioning calculations */
   private _barHeight: number;
 
+  /**
+   * Creates a health bar UI for a zombie
+   * @param barWidth The width of the health bar
+   * @param barHeight The height of the health bar
+   * @param barDepth The depth of the health bar
+   */
   constructor(barWidth = 1.0, barHeight = 0.12, barDepth = 0.02) {
     this._barWidth = barWidth;
     this._barHeight = barHeight;
@@ -35,7 +46,11 @@ export class ZombieUI {
     this._group.visible = false;
   }
 
-  attachTo(mesh: THREE.Object3D): void {
+  /**
+   * Attaches the health bar UI to a zombie mesh
+   * @param mesh The zombie mesh to attach to
+   */
+  public attachTo(mesh: THREE.Object3D): void {
     // Detach from any previous parent so re-attaching works reliably
     if (this._group.parent) {
       this._group.parent.remove(this._group);
@@ -77,14 +92,19 @@ export class ZombieUI {
     }
   }
 
-  setVisible(visible: boolean): void {
+  /**
+   * Sets the visibility of the health bar UI
+   * @param visible Whether the health bar should be visible
+   */
+  public setVisible(visible: boolean): void {
     this._group.visible = visible;
   }
 
   /**
-   * Update the foreground width based on health ratio (0..1). Anchors left.
+   * Update the foreground width based on health ratio (0..1). Anchors left
+   * @param ratio The health ratio (0..1)
    */
-  updateRatio(ratio: number): void {
+  public updateRatio(ratio: number): void {
     const clamped = Math.max(0.0001, Math.min(1, ratio));
     this._fg.scale.x = clamped;
     const fgOffset = (clamped - 1) * this._barWidth / 2;
@@ -93,9 +113,11 @@ export class ZombieUI {
 
   /**
    * Orient the bar so it faces the camera. If the bar is attached to a mesh,
-   * convert the camera world position into the mesh local space first.
+   * convert the camera world position into the mesh local space first
+   * @param camera The camera to face
+   * @param parentMesh The parent mesh to use for local space conversion
    */
-  faceCamera(camera: THREE.Camera, parentMesh?: THREE.Object3D): void {
+  public faceCamera(camera: THREE.Camera, parentMesh?: THREE.Object3D): void {
     const camWorldPos = new THREE.Vector3();
     camera.getWorldPosition(camWorldPos);
     if (parentMesh) {

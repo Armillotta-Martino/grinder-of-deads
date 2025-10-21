@@ -1,44 +1,63 @@
 import * as THREE from 'three';
 import { Vector3 } from '../../../shared/types/game';
 import { Config } from '../config';
-// model loader helpers (model loading currently commented out in this file)
 import { ColliderInstance } from '../engine/collider/ColliderInstance';
 import { colliderManager } from '../engine/collider/ColliderManager';
 import { ColliderOptions } from '../engine/collider/ColliderOptions';
 
+/**
+ * Shop instance in the game world
+ */
 export class ShopInstance {
+  /** Shop mesh */
   private _mesh: THREE.Object3D;
+  /** Get the shop mesh */
   get mesh(): THREE.Object3D {
     return this._mesh;
   }
+  /** Set the shop mesh */
   set mesh(value: THREE.Object3D) {
     this._mesh = value;
   }
 
+  /** Shop position */
   private _position: Vector3;
+  /** Get the shop position */
   get position(): Vector3 {
     return this._position;
   }
+  /** Set the shop position */
   set position(p: Vector3) {
     this._position = p;
     this.mesh.position.set(p.x, p.y, p.z);
   }
 
+  /** Shop collider */
   private _collider?: ColliderInstance;
+  /** Get the shop collider */
   get collider(): ColliderInstance {
     return this._collider!;
   }
+  /** Set the shop collider */
   set collider(col: ColliderInstance) {
     this._collider = col;
   }
 
-  // Cube dimensions chosen to be clearly visible in the arena
+  /** Shop cube size */
   private _cubeSize = Config.SHOP_CUBE_SIZE;
+  /** Shop geometry */
   private _geometry = new THREE.BoxGeometry(this._cubeSize, this._cubeSize, this._cubeSize);
+  /** Shop material */
   private _material = Config.SHOP_CUBE_MATERIAL;
-  // Optional mixer if model includes animations
+  /** Shop animation mixer */
   private _mixer?: THREE.AnimationMixer | undefined;
 
+  /**
+   * Shop instance constructor
+   * @param scene The scene to add the shop to
+   * @param position The initial position of the shop
+   * @param size The size of the shop cube (optional)
+   */
   constructor(
     scene: THREE.Scene,
     position: Vector3 = { x: 0, y: 0, z: 0 },
@@ -68,6 +87,7 @@ export class ShopInstance {
   root.add(visual);
 
   this._mesh = root;
+  // Add to scene
   scene.add(this._mesh);
 
   // Attach a collider to the root (base) so physics uses the grounded position
@@ -142,12 +162,11 @@ export class ShopInstance {
       });*/
   }
 
-  // Advance animations if present
+  /**
+   * Update the shop instance
+   * @param delta Time delta since last update
+   */
   public update(delta: number) {
     if (this._mixer) this._mixer.update(delta);
-  }
-
-  public getMesh(): THREE.Object3D {
-    return this.mesh;
   }
 }

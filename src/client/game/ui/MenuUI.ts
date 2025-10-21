@@ -1,7 +1,13 @@
 // Menu UI - lightweight overlay
 
+/**
+ * Callback type for menu actions
+ */
 export type MenuCallback = () => void;
 
+/**
+ * Options for configuring the MenuUI
+ */
 export interface MenuOptions {
   onStart?: MenuCallback;
   onSettings?: MenuCallback;
@@ -16,6 +22,7 @@ export interface MenuOptions {
  * actions (start game, open settings, show credits).
  */
 export class MenuUI {
+  /* UI Elements */
   private _container: HTMLElement;
   private _overlay: HTMLElement;
   private _btnStart: HTMLButtonElement;
@@ -24,6 +31,10 @@ export class MenuUI {
   private _visible: boolean = false;
   private _opts: MenuOptions;
 
+  /**
+   * Creates an instance of the MenuUI
+   * @param opts Options for configuring the MenuUI
+   */
   constructor(opts: MenuOptions = {}) {
     this._opts = opts;
 
@@ -97,6 +108,10 @@ export class MenuUI {
     document.body.appendChild(this._container);
   }
 
+  /**
+   * Returns the CSS styles for a button element
+   * @returns The CSS styles as a string
+   */
   private _buttonStyle(): string {
     return `
       background: linear-gradient(180deg, #4CAF50, #2E7D32);
@@ -110,18 +125,27 @@ export class MenuUI {
     `;
   }
 
+  /**
+   * Show the menu UI
+   */
   public show(): void {
     this._container.style.display = 'flex';
     this._container.style.pointerEvents = 'auto';
     this._visible = true;
   }
 
+  /**
+   * Hide the menu UI
+   */
   public hide(): void {
     this._container.style.display = 'none';
     this._container.style.pointerEvents = 'none';
     this._visible = false;
   }
 
+  /**
+   * Toggle the menu UI visibility
+   */
   public toggle(): void {
     if (this._visible) this.hide();
     else this.show();

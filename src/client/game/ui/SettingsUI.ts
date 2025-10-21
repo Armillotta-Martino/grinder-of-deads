@@ -1,14 +1,25 @@
 import { Settings } from '../Settings';
 
+/**
+ * Callback type for settings changes
+ */
 export type SettingsCallback = (newSettings: { cameraSensitivity: number; playerWalkSpeed: number }) => void;
 
+/**
+ * UI for adjusting game settings
+ */
 export class SettingsUI {
+  /* UI Elements */
   private _container: HTMLElement;
   private _overlay: HTMLElement;
   private _visible: boolean = false;
   private _onChange: SettingsCallback[] = [];
   private _onClose: (() => void) | undefined;
 
+  /**
+   * Creates an instance of the SettingsUI
+   * @param onChange Callback for settings changes
+   */
   constructor(onChange?: SettingsCallback | undefined) {
     if (onChange) this._onChange.push(onChange);
 
@@ -135,6 +146,9 @@ export class SettingsUI {
     document.body.appendChild(this._container);
   }
 
+  /**
+   * Notify all registered listeners of settings changes
+   */
   private _notify() {
     for (const cb of this._onChange) {
       try {
@@ -150,21 +164,34 @@ export class SettingsUI {
     try { window.gameSettings = Settings.export(); } catch (e) { /* ignore */ }
   }
 
+  /**
+   * Show the settings UI
+   */
   public show(): void {
     this._container.style.display = 'flex';
     this._visible = true;
   }
 
+  /**
+   * Hide the settings UI
+   */
   public hide(): void {
     this._container.style.display = 'none';
     this._visible = false;
     if (this._onClose) this._onClose();
   }
 
+  /**
+   * Toggle the visibility of the settings UI
+   */
   public toggle(): void {
     if (this._visible) this.hide(); else this.show();
   }
 
+  /**
+   * Sets the callback to be called when the settings UI is closed
+   * @param cb The callback to be called on close
+   */
   public setOnClose(cb: () => void): void {
     this._onClose = cb;
   }

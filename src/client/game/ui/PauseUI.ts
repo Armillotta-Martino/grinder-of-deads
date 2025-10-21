@@ -1,17 +1,31 @@
+/**
+ * Callback type for pause menu actions
+ */
 export type PauseCallback = () => void;
 
+/**
+ * Options for configuring the Pause UI
+ */
 export interface PauseOptions {
   onResume?: PauseCallback;
   onSettings?: PauseCallback;
   onQuit?: PauseCallback;
 }
 
+/**
+ * Pause UI class
+ */
 export class PauseUI {
+  /* UI Elements */
   private _container: HTMLElement;
   private _overlay: HTMLElement;
   private _visible: boolean = false;
   private _opts: PauseOptions;
 
+  /**
+   * Creates an instance of the PauseUI
+   * @param opts Options for configuring the Pause UI
+   */
   constructor(opts: PauseOptions = {}) {
     this._opts = opts;
 
@@ -70,6 +84,12 @@ export class PauseUI {
     document.body.appendChild(this._container);
   }
 
+  /**
+   * Returns the CSS styles for a button element
+   * @param c1 The first color for the button gradient
+   * @param c2 The second color for the button gradient
+   * @returns The CSS styles as a string
+   */
   private _buttonStyle(c1: string, c2: string): string {
     return `
       background: linear-gradient(180deg, ${c1}, ${c2});
@@ -82,16 +102,25 @@ export class PauseUI {
     `;
   }
 
+  /**
+   * Show the pause UI
+   */
   public show(): void {
     this._container.style.display = 'flex';
     this._visible = true;
   }
 
+  /**
+   * Hide the pause UI
+   */
   public hide(): void {
     this._container.style.display = 'none';
     this._visible = false;
   }
 
+  /**
+   * Toggle the pause UI visibility
+   */
   public toggle(): void {
     if (this._visible) this.hide(); else this.show();
   }

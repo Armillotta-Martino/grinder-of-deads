@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import { ColliderInstance } from './ColliderInstance';
 
+/**
+ * Collider utility functions
+ */
 export class ColliderUtils {
-  // Helper: sphere vs AABB (box) intersection in world-space
+  /**
+   * Check if a sphere intersects with a box (AABB)
+   * @param sphere The sphere collider
+   * @param box The box collider
+   * @returns True if the sphere intersects the box, false otherwise
+   */
   public static sphereIntersectsBox(sphere: ColliderInstance, box: ColliderInstance): boolean {
     const sPos = sphere.getWorldPosition();
     const bPos = box.getWorldPosition();

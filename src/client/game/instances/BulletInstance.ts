@@ -9,66 +9,100 @@ import { WeaponInstance } from './WeaponInstance';
 import { ZombieInstance } from './ZombieInstance';
 import { PlayerInstance } from './PlayerInstance';
 
+/**
+ * Bullet instance in the game world
+ */
 export class BulletInstance {
+  // Static debug group shared across bullets. This allows bullets to add
+  // transient debug meshes without depending on GameEngine state.
+
+  /** Debug group for bullet instances */
+  private static _debugGroup?: THREE.Group;
+  /** Debug flag for bullet instances */
+  private static _debugEnabled: boolean = false;
+  /**
+   * Enable or disable bullet debug visuals at runtime
+   * @param enabled
+   */
+  public static setDebugEnabled(enabled: boolean) {
+    BulletInstance._debugEnabled = enabled;
+    if (BulletInstance._debugGroup) BulletInstance._debugGroup.visible = enabled;
+  }
+
+  /**
+   * Initialize the shared debug group (call once during app startup or when
+   * the first bullet is created). This attaches the group to the provided
+   * scene so debug meshes are rendered
+   * @param scene
+   */
+  public static initDebugGroup(scene: THREE.Scene) {
+    if (!BulletInstance._debugGroup) {
+      BulletInstance._debugGroup = new THREE.Group();
+      BulletInstance._debugGroup.name = 'bullet_debug_group';
+      BulletInstance._debugGroup.visible = BulletInstance._debugEnabled;
+      scene.add(BulletInstance._debugGroup);
+    }
+  }
+
+  /** Bullet mesh object */
   private _mesh: THREE.Object3D;
+  /** Get the bullet mesh object */
   get mesh(): THREE.Object3D {
     return this._mesh;
-  }
+  } /** Set the bullet mesh object */
   set mesh(value: THREE.Object3D) {
     this._mesh = value;
   }
 
+  /** Bullet start position */
   private _startPosition: Vector3;
+  /** Bullet current position */
   private _position: Vector3;
+  /** Get the bullet current position */
   get position(): Vector3 {
     return this._position;
   }
+  /** Set the bullet current position */
   set position(p: Vector3) {
     this._position = p;
     this.mesh.position.set(p.x, p.y, p.z);
   }
 
+  /** Bullet collider */
   private _collider?: ColliderInstance;
+  /** Get the bullet collider */
   get collider(): ColliderInstance {
     return this._collider!;
   }
+  /** Set the bullet collider */
   set collider(col: ColliderInstance) {
     this._collider = col;
   }
 
-  /**
-   * Weapon reference that fired the bullet
-   */
+  /** Weapon reference that fired the bullet */
   private _weaponRef: WeaponInstance;
-  // optional owner of this bullet (e.g. PlayerInstance) to avoid friendly/self collisions
-  private _owner: object | null | undefined;
+  /** Owner of this bullet (e.g. PlayerInstance) to avoid friendly/self collisions */
+  private _owner: object;
 
+  /** Bullet material */
   private _material = Config.BULLET_MATERIAL;
-  // Optional mixer if model includes animations (unused)
 
-  // Optional horizontal direction (unit vector on XZ plane). If set, bullet moves along this vector and Y is kept constant.
-  private _direction: THREE.Vector3 | undefined;
+  /** Bullet direction (unit vector on XZ plane). If set, bullet moves along this vector and Y is kept constant. */
+  private _direction: THREE.Vector3;
 
   /* Constructor */
-  // direction: optional unit vector defining horizontal direction (y will be kept constant)
   constructor(
     scene: THREE.Scene,
     position: Vector3 = { x: 0, y: 0, z: 0 },
     size: number,
     weaponRef: WeaponInstance,
-    direction?: THREE.Vector3,
-    owner?: object | null
+    direction: THREE.Vector3,
+    owner: object
   ) {
     this._position = position;
     this._weaponRef = weaponRef;
-
     // store a normalized horizontal direction (flattened to XZ plane) if provided
-    if (direction) {
-      this._direction = new THREE.Vector3(direction.x, 0, direction.z).normalize();
-    } else {
-      this._direction = undefined;
-    }
-
+    this._direction = new THREE.Vector3(direction.x, 0, direction.z).normalize();
     // Set the start position for range calculations
     this._startPosition = position;
     this._owner = owner;
@@ -102,6 +136,10 @@ export class BulletInstance {
     ge.addBullet(this);
   }
 
+  /**
+   * Update the bullet's position and handle any necessary logic
+   * @param deltaTime The time elapsed since the last update, in seconds
+   */
   public update(deltaTime: number): void {
     // Move the bullet forward
     this._updateBulletPosition(deltaTime);
@@ -110,7 +148,10 @@ export class BulletInstance {
     this._handleCollisions();
   }
 
-    // If the engine bullet debug is enabled, spawn a tiny debug point at this position
+  /**
+   * Update the bullet's position based on its speed and direction
+   * @param deltaTime The time elapsed since the last update, in seconds
+   */
   private _updateBulletPosition(deltaTime: number): void {
     // Move the bullet forward based on its speed and direction.
     const speed = this._weaponRef.projectileSpeed;
@@ -149,9 +190,10 @@ export class BulletInstance {
         colliderManager.removeById(this._collider.id);
       }
     }
+
+    // If bullet debug is enabled, spawn a tiny debug point at this position
     try {
-      const ge = GameEngine.getInstance();
-      if (ge && ge.getBulletDebugEnabled && ge.getBulletDebugEnabled()) {
+      if (BulletInstance._debugEnabled) {
         const wp = new THREE.Vector3();
         this.mesh.getWorldPosition(wp);
         const dbgGeo = new THREE.SphereGeometry(0.02, 6, 6);
@@ -159,11 +201,11 @@ export class BulletInstance {
         const dbgMesh = new THREE.Mesh(dbgGeo, dbgMat);
         dbgMesh.position.copy(wp);
         dbgMesh.frustumCulled = false;
-        ge.addBulletDebugPoint(dbgMesh);
+        BulletInstance.addDebugPoint(dbgMesh);
         // schedule removal after 10s
         setTimeout(() => {
           try {
-            ge.removeBulletDebugPoint(dbgMesh);
+            BulletInstance.removeDebugPoint(dbgMesh);
           } catch (e) {
             // ignore
           }
@@ -174,6 +216,10 @@ export class BulletInstance {
     }
   }
 
+  /**
+   * Handle collisions with other objects
+   * @returns void
+   */
   private _handleCollisions(): void {
     const colliders = colliderManager.getAll();
     for (const col of colliders) {
@@ -205,7 +251,7 @@ export class BulletInstance {
           // Sync authoritative-ish GameState so UI and player stats reflect the kill
           try {
             const ge = GameEngine.getInstance();
-            const gs = ge.getGameState();
+            const gs = ge.gameState;
 
             // Update zombie state in gameState if present
             const zState = gs.zombies.find((z) => z.id === zombieInstance.id);
@@ -220,9 +266,11 @@ export class BulletInstance {
                   const pInst = this._owner as PlayerInstance;
                   const playerState = gs.players.find((p) => p.id === pInst.id);
                   if (playerState) {
-                    playerState.kills = (playerState.kills || 0) + Config.ONE_ZOMBIE_KILL_SCORE_INCREMENT;
+                    playerState.kills =
+                      (playerState.kills || 0) + Config.ONE_ZOMBIE_KILL_SCORE_INCREMENT;
                     playerState.xp = (playerState.xp || 0) + Config.ONE_ZOMBIE_KILL_XP_INCREMENT;
-                    playerState.coins = (playerState.coins || 0) + Config.ONE_ZOMBIE_KILL_COIN_INCREMENT;
+                    playerState.coins =
+                      (playerState.coins || 0) + Config.ONE_ZOMBIE_KILL_COIN_INCREMENT;
                     playerState.damageDealt = (playerState.damageDealt || 0) + damage;
                   }
                 }
@@ -231,7 +279,8 @@ export class BulletInstance {
                 if (this._owner && this._owner instanceof PlayerInstance) {
                   const pInst = this._owner as PlayerInstance;
                   const playerState = gs.players.find((p) => p.id === pInst.id);
-                  if (playerState) playerState.damageDealt = (playerState.damageDealt || 0) + damage;
+                  if (playerState)
+                    playerState.damageDealt = (playerState.damageDealt || 0) + damage;
                 }
               }
             }
@@ -247,6 +296,9 @@ export class BulletInstance {
     }
   }
 
+  /**
+   * Destroy the bullet instance and clean up resources
+   */
   public destroy(): void {
     // Remove bullet mesh from scene
     this._mesh.parent?.remove(this._mesh);
@@ -265,5 +317,25 @@ export class BulletInstance {
     // Remove from game engine management
     const ge = GameEngine.getInstance();
     ge.removeBullet(this);
+  }
+
+    /**
+   * Add a transient debug object to the shared debug group.
+   * @param obj The debug object to add
+   * @returns The added debug object
+   */
+  public static addDebugPoint(obj: THREE.Object3D) {
+    if (!BulletInstance._debugGroup) return;
+    BulletInstance._debugGroup.add(obj);
+  }
+
+  /**
+   * Remove a transient debug object from the shared debug group.
+   * @param obj The debug object to remove
+   * @returns The removed debug object
+   */
+  public static removeDebugPoint(obj: THREE.Object3D) {
+    if (!BulletInstance._debugGroup) return;
+    BulletInstance._debugGroup.remove(obj);
   }
 }

@@ -8,8 +8,9 @@ import { PauseUI } from './game/ui/PauseUI';
 import { AudioManager } from './game/engine/audio/AudioManager';
 import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
-import { WeaponsManager } from './game/Weapons';
+import { WeaponsManager } from './game/engine/weapon/WeaponManager';
 import { colliderManager } from './game/engine/collider/ColliderManager';
+import { BulletInstance } from './game/instances/BulletInstance';
 import { Config } from './game/config';
 
 // Game setup
@@ -46,6 +47,13 @@ _renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 // Initialize game systems
 const _gameEngine = GameEngine.getInstance(_scene, _menuCamera, _renderer);
+
+// Initialize BulletInstance debug group now that the scene and engine exist
+try {
+  BulletInstance.initDebugGroup(_scene);
+} catch (e) {
+  // ignore if init fails
+}
 
 // Toggle debug logs here
 setDebug(true);
@@ -233,12 +241,12 @@ window.addEventListener('keydown', _ensureAudioOnce as EventListenerOrEventListe
 window.addEventListener('keydown', (e) => {
   // Toggle collider debug meshes and bullet debug with 'c'
   if (e.key.toLowerCase() === 'c') {
-    const newState = !colliderManager.debugEnabled;
-    colliderManager.setDebug(newState);
+  const newState = !colliderManager.debugEnabled;
+  colliderManager.debugEnabled = newState;
 
     try {
-      const engine = GameEngine.getInstance();
-      engine.setBulletDebugEnabled(newState);
+      // Toggle bullet debug on the BulletInstance static helper
+      BulletInstance.setDebugEnabled(newState);
     } catch (err) {
       // ignore if engine not initialized yet
     }

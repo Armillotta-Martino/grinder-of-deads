@@ -1,10 +1,17 @@
 import { Config } from './config';
 
+/**
+ * Game settings interface
+ */
 export interface GameSettings {
   cameraSensitivity: number;
   playerWalkSpeed: number;
 }
 
+/**
+ * Loads the game settings from local storage
+ * @returns The loaded game settings
+ */
 function load(): GameSettings {
   try {
     const raw = localStorage.getItem(Config.STORAGE_KEY);
@@ -27,6 +34,10 @@ function load(): GameSettings {
   };
 }
 
+/**
+ * Saves the game settings to local storage
+ * @param s The game settings to save
+ */
 function save(s: GameSettings): void {
   try {
     localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(s));
@@ -35,8 +46,14 @@ function save(s: GameSettings): void {
   }
 }
 
+/**
+ * The singleton settings object
+ */
 const settings: GameSettings = load();
 
+/**
+ * Game settings interface
+ */
 export const Settings = {
   get cameraSensitivity() {
     return settings.cameraSensitivity;

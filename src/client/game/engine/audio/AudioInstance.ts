@@ -1,69 +1,46 @@
 import * as THREE from 'three';
 import { AudioManager } from './AudioManager';
-import { GameEngine } from '../GameEngine';
 import { dbg } from '../../../../shared/debug';
 
 /**
- * AudioInstance: manages audio for a specific game instance (e.g., entity or object).
- * All play/loop/stop calls for the instance should go through this class.
- * On destroy, all sounds/loops are stopped.
+ * AudioInstance
+ *
+ * Lightweight per-entity audio helper. Each AudioInstance owns the
+ * BufferSource/GainNode created when playback starts so that when the
+ * associated game instance is destroyed the audio stops automatically.
+ *
+ * Typical usage:
+ * - Construct with a URL and an owner (entity instance or mesh-like object)
+ * - Call `play()` to start a one-shot or loop (depending on options)
+ * - The instance registers itself with AudioManager so the engine can
+ *   update its gain over time for positional attenuation
  */
 export class AudioInstance {
   // Owner of this Audio (player, zombie, bullet, etc.). Keep typing
   // minimal to avoid strong coupling between modules. Use `object | null`
   // instead of `any` to satisfy lint rules while preserving runtime checks.
+
+  /** Owner of this AudioInstance */
   private _owner: object | null = null;
+  /** Get the owner of this AudioInstance */
   get owner(): object | null {
     return this._owner;
   }
 
-  // Type guards for common owner shapes without using `any` so linter stays happy
-  private static isMeshOwner(o: object | null): o is { getMesh: () => THREE.Object3D } {
-    if (!o) return false;
-    const val = (o as { [key: string]: unknown })['getMesh'];
-    return typeof val === 'function';
-  }
-
-  private static isPositionOwner(o: object | null): o is { position: { x: number; y: number; z: number } } {
-    if (!o) return false;
-    const pos = (o as { [key: string]: unknown })['position'];
-    if (!pos || typeof pos !== 'object') return false;
-    const x = (pos as { [key: string]: unknown })['x'];
-    return typeof x === 'number';
-  }
-
-  /**
-   * Audio source URL
-   */
+  /** Audio source URL (path or absolute URL) */
   private _url: string;
   get url(): string {
     return this._url;
   }
 
-  /**
-   * Play looped audio flag
-   */
+  /** Whether this audio should be played looped (true) or one-shot (false) */
   private _playLoop: boolean = false;
 
   /**
-   * Owner mesh for 3D positional audio
-   */
-  private _mesh: THREE.Object3D | undefined;
-  /**
-   * Get the position of the audio
-   */
-  get position(): THREE.Vector3 | undefined {
-    return this._mesh?.position;
-  }
-
-  /**
-   * Volume (0 to 100)
+   * Volume expressed either as 0..100 percent
+   * Internally this is normalized to 0..1 when applied to the GainNode
    */
   private _volume: number | undefined;
-  /**
-   * Current Gain Node
-   */
-  private _currentGain: GainNode | undefined;
   /**
    * Set the volume (0 to 100)
    */
@@ -81,6 +58,9 @@ export class AudioInstance {
     return this._volume;
   }
 
+  /** Current playing GainNode (present while a source is active) */
+  private _currentGain: GainNode | undefined;
+
   /**
    * ID
    */
@@ -92,12 +72,26 @@ export class AudioInstance {
     return this._audioManagerID;
   }
 
-  private _maxDistance: number | undefined = undefined
+  // Maximum distance (world units) used for linear attenuation. When
+  // undefined attenuation is disabled. Typical values are in world units
+  // (e.g., 20 means the sound reaches 0 at 20 units)
 
-  // Currently playing nodes owned by this Audio instance
+  /** Maximum distance (world units) used for linear attenuation */
+  private _maxDistance: number | undefined = undefined;
+
+  /**
+   * Current playing AudioBufferSourceNode (if any)
+   * This is used to stop playback when needed
+   */
   private _currentSource: AudioBufferSourceNode | undefined;
 
-  constructor(url: string, owner: object, options?: { loop?: boolean, maxDistance?: number }) {
+  /**
+   * Create an AudioInstance
+   * @param url Audio source URL
+   * @param owner Owner of the audio instance
+   * @param options Optional parameters for the audio instance
+   */
+  constructor(url: string, owner: object, options?: { loop?: boolean; maxDistance?: number }) {
     this._url = url;
     this._owner = owner;
     if (options?.loop) {
@@ -112,7 +106,7 @@ export class AudioInstance {
   }
 
   /**
-   * Play the audio
+   * Start playback (looped or one-shot according to options)
    */
   public async play(): Promise<void> {
     if (this._playLoop) {
@@ -123,11 +117,12 @@ export class AudioInstance {
   }
 
   /**
-   * Play audio
-   * This method is the high-level entry point for playing a one-shot sound
-   * (or a non-looping sound). To keep the main flow easy to read we extract
-   * several helper functions below: volume normalization, owner/listener
-   * position resolution and attenuation calculation.
+   * Play audio (one-shot path)
+   *
+   * This method sets up the BufferSource/GainNode and starts playback. It
+   * normalizes the configured volume and applies it to the GainNode. For
+   * looped audio the per-frame attenuation is applied by
+   * `updateVolumeForListener` called from `AudioManager.updateAll`.
    */
   private async _playAudio(): Promise<void> {
     dbg('playing audio:', this._url);
@@ -145,16 +140,15 @@ export class AudioInstance {
 
     const gain = ctx.createGain();
 
-    // Start with a normalized base volume (0..1). This accepts either
-    // percentage style 0..100 or normalized 0..1 values in `_volume`.
+    // Compute normalized base volume (0..1) and apply immediately. Note
+    // that this is only the initial value; for looped sounds the manager
+    // will call `updateVolumeForListener` each frame to recompute attenuation.
     const vol = this._normalizeVolumeValue(this._volume);
-
-    // Apply computed gain
     gain.gain.value = vol;
 
     // connect chain: src -> gain -> master (or destination fallback)
     src.connect(gain);
-    const master = mgr.getMasterGain();
+    const master = mgr.masterGain;
     if (master) gain.connect(master);
     else gain.connect(ctx.destination);
 
@@ -198,85 +192,6 @@ export class AudioInstance {
     }
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Helper utilities (kept private and small for readability/testing) */
-  /* ------------------------------------------------------------------ */
-
-  /**
-   * Normalize an optional volume value to a 0..1 gain value. Accepts
-   * either 0..1 normalized input or 0..100 percentage input.
-   */
-  private _normalizeVolumeValue(v?: number): number {
-    if (typeof v !== 'number') return 1;
-    return v > 1 ? Math.max(0, Math.min(1, v / 100)) : Math.max(0, Math.min(1, v));
-  }
-
-  /**
-   * Resolve the owner's world-space position.
-   * The owner may be provided in several shapes:
-   * - this._mesh (a THREE.Object3D owned directly by the audio instance)
-   * - an object exposing getMesh(): THREE.Object3D
-   * - an object exposing a simple { position: { x,y,z } } structure
-   * Return undefined when position cannot be resolved.
-   */
-  private _getOwnerWorldPosition(): THREE.Vector3 | undefined {
-    try {
-      if (this._mesh) {
-        const v = new THREE.Vector3();
-        this._mesh.getWorldPosition(v);
-        return v;
-      }
-      if (AudioInstance.isMeshOwner(this._owner)) {
-        const m = this._owner.getMesh();
-        if (m && typeof m.getWorldPosition === 'function') {
-          const v = new THREE.Vector3();
-          m.getWorldPosition(v);
-          return v;
-        }
-      }
-      if (AudioInstance.isPositionOwner(this._owner)) {
-        const p = this._owner.position;
-        return new THREE.Vector3(p.x, p.y, p.z);
-      }
-    } catch (e) {
-      // Defensive: if the owner accessor throws, treat as unresolved
-    }
-    return undefined;
-  }
-
-  /**
-   * Resolve the listener (player/camera) world position. Prefer the
-   * active camera from GameEngine; if unavailable, return undefined.
-   */
-  private _getListenerWorldPosition(): THREE.Vector3 | undefined {
-    try {
-      const ge = GameEngine.getInstance();
-      const cam = ge.getActiveCamera && ge.getActiveCamera();
-      if (cam) {
-        const v = new THREE.Vector3();
-        cam.getWorldPosition(v);
-        return v;
-      }
-    } catch (e) {
-      // ignore
-    }
-    return undefined;
-  }
-
-  /**
-   * Compute a simple linear attenuation factor in [0..1] given two world
-   * positions. `maxDistance` controls the distance at which the sound is
-   * fully attenuated to 0. This is intentionally simple and can be
-   * replaced with any rolloff curve.
-   */
-  private _computeAttenuationFactor(ownerPos: THREE.Vector3, listenerPos: THREE.Vector3, maxDistance = 50): number {
-    const dx = ownerPos.x - listenerPos.x;
-    const dy = ownerPos.y - listenerPos.y;
-    const dz = ownerPos.z - listenerPos.z;
-    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    return Math.max(0, 1 - dist / maxDistance);
-  }
-
   /**
    * Play a looped sound
    * @returns
@@ -306,7 +221,7 @@ export class AudioInstance {
     gain.gain.value = vol;
 
     src.connect(gain);
-    const master = mgr.getMasterGain();
+    const master = mgr.masterGain;
     if (master) gain.connect(master);
     else gain.connect(ctx.destination);
 
@@ -329,6 +244,124 @@ export class AudioInstance {
       }
     }
   }
+
+  // #region Player Utils
+
+  /**
+   * Normalize an optional volume value to a 0..1 gain value. Accepts
+   * either 0..1 normalized input or 0..100 percentage input.
+   */
+  private _normalizeVolumeValue(v?: number): number {
+    if (typeof v !== 'number') return 1;
+    return v > 1 ? Math.max(0, Math.min(1, v / 100)) : Math.max(0, Math.min(1, v));
+  }
+
+  /**
+   * Resolve the owner's world-space position.
+   *
+   * The owner can be provided in several shapes to keep the AudioInstance
+   * decoupled from concrete entity types:
+   * - an object exposing `getMesh(): THREE.Object3D` (common for instances)
+   * - a plain object exposing `{ position: { x,y,z } }`
+   *
+   * The function returns undefined if no reliable position can be read.
+   */
+  private _getOwnerWorldPosition(): THREE.Vector3 | undefined {
+    try {
+      if (AudioInstance.isMeshOwner(this._owner)) {
+        const m = this._owner.getMesh();
+        if (m && typeof m.getWorldPosition === 'function') {
+          const v = new THREE.Vector3();
+          m.getWorldPosition(v);
+          return v;
+        }
+      }
+      if (AudioInstance.isPositionOwner(this._owner)) {
+        const p = this._owner.position;
+        return new THREE.Vector3(p.x, p.y, p.z);
+      }
+    } catch (e) {
+      // Defensive: if the owner accessor throws, treat as unresolved
+    }
+    return undefined;
+  }
+
+  // Listener resolution is handled by GameEngine when calling
+  // AudioManager.updateAll(listenerPos) so we don't expose a local helper
+  // for it here. Keep owner position helpers in this instance.
+
+  /**
+   * Compute a simple linear attenuation factor in [0..1] given two world
+   * positions. `maxDistance` controls the distance at which the sound is
+   * fully attenuated to 0. This is intentionally simple and can be
+   * replaced with any rolloff curve.
+   */
+  private _computeAttenuationFactor(
+    ownerPos: THREE.Vector3,
+    listenerPos: THREE.Vector3,
+    maxDistance = 50
+  ): number {
+    const dx = ownerPos.x - listenerPos.x;
+    const dy = ownerPos.y - listenerPos.y;
+    const dz = ownerPos.z - listenerPos.z;
+    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    return Math.max(0, 1 - dist / maxDistance);
+  }
+
+  // #endregion
+
+  /**
+   * Update the currently playing gain value based on a listener position.
+   * This is called every frame by AudioManager.updateAll to keep looped
+   * sounds attenuated as the listener or source moves.
+   */
+  public updateVolumeForListener(listenerPos: { x: number; y: number; z: number }): void {
+    if (!this._currentGain) return; // nothing playing right now
+    if (this._maxDistance === undefined) return; // attenuation disabled
+
+    try {
+      const ownerPos = this._getOwnerWorldPosition();
+      if (!ownerPos) return;
+      const lp = new THREE.Vector3(listenerPos.x, listenerPos.y, listenerPos.z);
+      const attenuation = this._computeAttenuationFactor(ownerPos, lp, this._maxDistance);
+
+      // Multiply base normalized volume by attenuation
+      const baseVol = this._normalizeVolumeValue(this._volume);
+      this._currentGain.gain.value = baseVol * attenuation;
+    } catch (e) {
+      // ignore update errors
+    }
+  }
+
+  // #region Utils
+
+  /**
+   * Check if the owner is a mesh
+   * @param o The object to check
+   * @returns True if the object is a mesh owner
+   */
+  private static isMeshOwner(o: object | null): o is { getMesh: () => THREE.Object3D } {
+    if (!o) return false;
+    const val = (o as { [key: string]: unknown })['getMesh'];
+    return typeof val === 'function';
+  }
+
+  /**
+   * Check if the owner is a position
+   * @param o The object to check
+   * @returns True if the object is a position owner
+   */
+  private static isPositionOwner(
+    o: object | null
+  ): o is { position: { x: number; y: number; z: number } } {
+    if (!o) return false;
+    const pos = (o as { [key: string]: unknown })['position'];
+    if (!pos || typeof pos !== 'object') return false;
+    const x = (pos as { [key: string]: unknown })['x'];
+    return typeof x === 'number';
+  }
+
+  // #endregion
 
   /**
    * Stop the audio execution
@@ -367,28 +400,5 @@ export class AudioInstance {
    */
   public destroy() {
     this.stop();
-  }
-
-  /**
-   * Update the currently playing gain value based on a listener position.
-   * This is called every frame by AudioManager.updateAll to keep looped
-   * sounds attenuated as the listener or source moves.
-   */
-  public updateVolumeForListener(listenerPos: { x: number; y: number; z: number }): void {
-    if (!this._currentGain) return; // nothing playing right now
-    if (this._maxDistance === undefined) return; // attenuation disabled
-
-    try {
-      const ownerPos = this._getOwnerWorldPosition();
-      if (!ownerPos) return;
-      const lp = new THREE.Vector3(listenerPos.x, listenerPos.y, listenerPos.z);
-      const attenuation = this._computeAttenuationFactor(ownerPos, lp, this._maxDistance);
-
-      // Multiply base normalized volume by attenuation
-      const baseVol = this._normalizeVolumeValue(this._volume);
-      this._currentGain.gain.value = baseVol * attenuation;
-    } catch (e) {
-      // ignore update errors
-    }
   }
 }

@@ -18,13 +18,15 @@ import { AudioInstance } from '../engine/audio/AudioInstance';
  * method to sync visual transforms.
  */
 export class ZombieInstance {
+  /** The underlying zombie state object */
   private _zombie: Zombie;
 
+  /** Get the zombie ID */
   get id(): string {
     return this._zombie.id;
   }
 
-  // Single setter: accept either a plain Vector3-like object or THREE.Vector3
+  /** Set the zombie position */
   set position(pos: { x: number; y: number; z: number } | THREE.Vector3) {
     // Detect a Vector3-like object by checking numeric x/y/z properties
     const maybe = pos as { x?: unknown; y?: unknown; z?: unknown };
@@ -43,13 +45,16 @@ export class ZombieInstance {
       this._zombie.position.z
     );
   }
+  /** Get the zombie position */
   get position(): { x: number; y: number; z: number } {
     return this._zombie.position;
   }
 
+  /** Get the zombie health */
   get health(): number {
     return this._zombie.health;
   }
+  /** Set the zombie health */
   set health(hp: number) {
     this._zombie.health = hp;
     if (this._zombie.health <= 0) {
@@ -57,17 +62,21 @@ export class ZombieInstance {
     }
   }
 
+  /** Get the zombie max health */
   get maxHealth(): number {
     return this._zombie.maxHealth || 0;
   }
 
+  /** Get the zombie damage */
   get damage(): number {
     return this._zombie.damage || 0;
   }
 
+  /** Get whether the zombie is alive */
   get isAlive(): boolean {
     return this._zombie.isAlive;
   }
+  /** Set whether the zombie is alive */
   set isAlive(alive: boolean) {
     this._zombie.isAlive = alive;
     // Auto-destroy when marked dead
@@ -77,51 +86,69 @@ export class ZombieInstance {
   }
 
   /* Physics */
+
+  /** Zombie mesh root */
   private _rootMesh: THREE.Object3D;
+  /** Get the zombie mesh */
   get mesh(): THREE.Object3D {
     return this._rootMesh;
   }
+  /** Get the zombie visual mesh */
   private _visualMesh: THREE.Object3D;
 
+  /** Zombie geometry */
   private _geometry: THREE.BoxGeometry = Config.ZOMBIE_DEFAULT_GEOMETRY;
+  /** Zombie material */
   private _material: THREE.MeshStandardMaterial = Config.ZOMBIE_DEFAULT_MATERIAL;
 
+  /** Zombie collider */
   private _collider?: ColliderInstance;
+  /** Get the zombie collider */
   get collider(): ColliderInstance {
     return this._collider!;
   }
+  /** Set the zombie collider */
   set collider(col: ColliderInstance) {
     this._collider = col;
   }
 
   /* UI */
+
+  /** Zombie health bar UI */
   private _hpUI?: ZombieUI;
 
-  // Current health to detect changes
+  /** Current health to detect changes */
   private _health: number;
-  // Previous health to detect changes
+  /** Previous health to detect changes */
   private _prevHealth: number = 0;
-  // Visibility timeout for health bar
+  /** Visibility timeout for health bar */
   private _hpVisibleUntil: number = 0;
 
-  // Optional mixer for animated models
+  /** Optional mixer for animated models */
   private _mixer?: THREE.AnimationMixer | undefined;
 
-  // ms between attacks
+  /** ms between attacks */
   private _attackCooldown: number = 1000;
+  /** Last attack time */
   private _lastAttackTime: number = 0;
 
-  // Gravity is handled by collider-based gravity; per-collider vy is stored on Collider.
+  /* Audio */
 
+  /** Audio instance for idle loop */
   private _audioIdleLoop: AudioInstance;
 
+  /**
+   * Creates a new ZombieInstance
+   * @param zombie The zombie data
+   * @param scene The scene to add the zombie to
+   */
   constructor(zombie: Zombie, scene: THREE.Scene) {
     this._zombie = zombie;
     this._health = zombie.health;
     this._prevHealth = this._health;
 
     // Create a root object representing the zombie base (feet). Visual mesh
-    // is offset so the root y is the ground contact point.
+    // is offset so the root y is the ground contact point
     const root = new THREE.Object3D();
     root.position.set(zombie.position.x, zombie.position.y, zombie.position.z);
     root.name = `zombie_${zombie.id}`;
@@ -143,7 +170,7 @@ export class ZombieInstance {
     // We compute the collider half-size from the visual bounding box, and then
     // compute a world-space offset from the root to the visual's center so that
     // placing the collider on the root (which is moved by gravity) keeps the
-    // collider centered on the visible mesh.
+    // collider centered on the visible mesh
     const base = Config.ZOMBIE_COLLIDER_OPTIONS;
     const bbox = new THREE.Box3().setFromObject(this._visualMesh);
     const sizeVec = bbox.getSize(new THREE.Vector3());
@@ -212,7 +239,8 @@ export class ZombieInstance {
   }
 
   /**
-   * Sync visual transform with the authoritative zombie state.
+   * Update the zombie's visual state from its internal state
+   * @param camera The camera to use for UI updates
    */
   public updateFromState(camera?: THREE.Camera): void {
     this.mesh.position.set(this.position.x, this.position.y, this.position.z);
@@ -235,7 +263,10 @@ export class ZombieInstance {
       this._prevHealth = hp;
     }
   }
-
+  /**
+   * Attack a player instance
+   * @param playerInstance The player instance to attack
+   */
   public attack(playerInstance: PlayerInstance): void {
     const now = performance.now();
     const last = this._lastAttackTime;
@@ -258,15 +289,16 @@ export class ZombieInstance {
   }
 
   /**
-   * Compatibility helper: return the underlying mesh.
+   * Get the underlying mesh object
+   * @returns The mesh object
    */
   public getMesh(): THREE.Object3D {
     return this.mesh;
   }
 
   /**
-   * Advance animations when present. Game engine should call this each frame
-   * when updating instances that may have animations.
+   * Update the zombie's visual state from its internal state
+   * @param delta The time delta since the last update
    */
   public update(delta: number): void {
     if (this._mixer) this._mixer.update(delta);
@@ -275,6 +307,9 @@ export class ZombieInstance {
     this._handleCollisions();
   }
 
+  /**
+   * Handle collisions with other objects
+   */
   private _handleCollisions(): void {
     const colliders = colliderManager.getAll();
     for (const col of colliders) {
@@ -303,6 +338,10 @@ export class ZombieInstance {
     }
   }
 
+  /**
+   * Clean up resources and remove the zombie from the scene
+   * @param scene The scene to remove the zombie from
+   */
   public destroy(scene: THREE.Scene): void {
     // Stop idle sound loop
     this._audioIdleLoop?.destroy();

@@ -2,10 +2,15 @@ import { GameState, Player, GamePhase, ShopItemType, ShopItem } from '../../../s
 import { dbg } from '../../../shared/debug';
 import { ShopUI } from './ShopUI';
 import { Config } from '../config';
+import { UtilsUI } from './UtilsUI';
 
+/**
+ * Game UI manager
+ */
 export class GameUI {
-  /* General */
+  /** The current game state */
   private _gameState: GameState;
+  /** The local player instance */
   private _localPlayer?: Player;
 
   /* HUD Elements */
@@ -26,11 +31,18 @@ export class GameUI {
   /* Shop UI */
   private _shopUI!: ShopUI;
 
+  /**
+   * Creates an instance of the GameUI
+   * @param gameState The current game state
+   */
   constructor(gameState: GameState) {
     this._gameState = gameState;
     this._createUI();
   }
 
+  /**
+   * Creates the main UI container and its components
+   */
   private _createUI(): void {
     // Create main UI container
     this._uiContainer = document.createElement('div');
@@ -120,19 +132,33 @@ export class GameUI {
     document.body.appendChild(this._hudContainer);
   }
 
-  // Expose shop actions so other systems can open/close/buy via GameUI
+  /**
+   * Opens the in-game shop UI
+   */
   public openShop(): void {
     this._shopUI.openShop();
   }
 
+  /**
+   * Closes the in-game shop UI
+   */
   public closeShop(): void {
     this._shopUI.closeShop();
   }
 
+  /**
+   * Buys an item from the shop
+   * @param item The shop item to buy
+   */
   public buyItem(item: ShopItem): void {
     this._handleBuyItem(item);
   }
 
+  /**
+   * Handles buying an item from the shop
+   * @param item The shop item to buy
+   * @returns 
+   */
   private _handleBuyItem(item: ShopItem): void {
     console.log('GameUI.handleBuyItem called for', item);
     if (!this._localPlayer) {
@@ -184,30 +210,12 @@ export class GameUI {
 
     // Close shop after purchase and show toast
     this._shopUI.closeShop();
-    this._showToast(`${item.name} purchased for $${item.cost}`);
+    UtilsUI.showToast(`${item.name} purchased for $${item.cost}`);
   }
 
-  private _showToast(text: string, duration: number = 2000): void {
-    const t = document.createElement('div');
-    t.textContent = text;
-    t.style.cssText = `
-      position: fixed;
-      left: 50%;
-      bottom: 20px;
-      transform: translateX(-50%);
-      background: rgba(0,0,0,0.8);
-      color: #fff;
-      padding: 8px 12px;
-      border-radius: 6px;
-      z-index: 2000;
-      pointer-events: none;
-    `;
-    document.body.appendChild(t);
-    setTimeout(() => {
-      if (t.parentElement) t.parentElement.removeChild(t);
-    }, duration);
-  }
-
+  /**
+   * Creates the health bar UI element
+   */
   private _createHealthBar(): void {
     const healthContainer = document.createElement('div');
     healthContainer.style.cssText = `
@@ -248,6 +256,9 @@ export class GameUI {
     this._uiContainer.appendChild(healthContainer);
   }
 
+  /**
+   * Creates the ammo display UI element
+   */
   private _createAmmoDisplay(): void {
     const ammoContainer = document.createElement('div');
     ammoContainer.style.cssText = `
@@ -272,6 +283,9 @@ export class GameUI {
     this._uiContainer.appendChild(ammoContainer);
   }
 
+  /**
+   * Creates the wave info UI element
+   */
   private _createWaveInfo(): void {
     const waveContainer = document.createElement('div');
     waveContainer.style.cssText = `
@@ -295,6 +309,9 @@ export class GameUI {
     this._uiContainer.appendChild(waveContainer);
   }
 
+  /**
+   * Creates the player list UI element
+   */
   private _createPlayerList(): void {
     const playerContainer = document.createElement('div');
     playerContainer.style.cssText = `
@@ -328,6 +345,9 @@ export class GameUI {
     this._uiContainer.appendChild(playerContainer);
   }
 
+  /**
+   * Creates the game over panel UI element
+   */
   private _createGameOverPanel(): void {
     this._gameOverPanel = document.createElement('div');
     this._gameOverPanel.style.cssText = `
@@ -397,6 +417,9 @@ export class GameUI {
     this._uiContainer.appendChild(this._gameOverPanel);
   }
 
+  /**
+   * Creates the reload animation UI element
+   */
   private _createReloadAnimation(): void {
     this._reloadAnimationPanel = document.createElement('div');
     this._reloadAnimationPanel.style.cssText = `
@@ -445,6 +468,11 @@ export class GameUI {
     this._uiContainer.appendChild(this._reloadAnimationPanel);
   }
 
+  /**
+   * Updates the game UI elements based on the current game state
+   * @param gameState The current game state
+   * @param localPlayer The local player object (if available)
+   */
   public update(gameState: GameState, localPlayer?: Player): void {
     this._gameState = gameState;
 
@@ -461,6 +489,10 @@ export class GameUI {
     this._updateGameOverPanel();
   }
 
+  /**
+   * Updates the health bar UI element for the specified player
+   * @param player The player object to update the health bar for
+   */
   private _updateHealthBar(player: Player): void {
     const healthPercentage = (player.health / player.maxHealth) * 100;
     this._healthBar.style.width = `${healthPercentage}%`;
@@ -471,10 +503,18 @@ export class GameUI {
     }
   }
 
+  /**
+   * Updates the ammo display UI element for the specified player
+   * @param player The player object to update the ammo display for
+   */
   private _updateAmmoDisplay(player: Player): void {
     this._ammoDisplay.textContent = `${player.weapon?.ammo}/${player.weapon?.carriedAmmo}`;
   }
 
+  /**
+   * Updates the HUD UI elements for the specified player
+   * @param player The player object to update the HUD for
+   */
   private _updateHUD(player: Player): void {
     // Update the numeric spans inside each HUD item so icons remain visible
     const xpSpan = this._xpDisplay.querySelector('#xp-val');
@@ -491,6 +531,9 @@ export class GameUI {
     else this._killsDisplay.textContent = `Kills: ${player.kills ?? 0}`;
   }
 
+  /**
+   * Updates the wave information UI element
+   */
   private _updateWaveInfo(): void {
     const wave = this._gameState.currentWave;
     let waveText = `Wave ${wave.number}`;
@@ -507,6 +550,9 @@ export class GameUI {
     this._waveInfo.textContent = waveText;
   }
 
+  /**
+   * Updates the player list UI element
+   */
   private _updatePlayerList(): void {
     this._playerList.innerHTML = '';
 
@@ -534,6 +580,9 @@ export class GameUI {
     });
   }
 
+  /**
+   * Updates the game over panel UI element
+   */
   private _updateGameOverPanel(): void {
     if (this._gameState.gamePhase === GamePhase.GAME_OVER) {
       this._gameOverPanel.style.display = 'block';
@@ -553,38 +602,61 @@ export class GameUI {
     }
   }
 
+  /**
+   * Shows a loading panel with animation
+   */
   public showLoadingPanel(): void {
     this._reloadAnimationPanel.style.display = 'block';
     dbg('loading panel show');
   }
 
+  /**
+   * Hides the loading panel
+   */
   public hideLoadingPanel(): void {
     this._reloadAnimationPanel.style.display = 'none';
     dbg('loading panel hide');
   }
 
+  /**
+   * Calculates the XP gained by the player
+   * @returns The total XP gained
+   */
   private _calculateXPGained(): number {
     // Simple XP calculation based on wave reached and kills
     return this._gameState.currentWave.number * 100 + this._gameState.totalKills * 10;
   }
 
+  /**
+   * Calculates the coins gained by the player
+   * @returns The total coins gained
+   */
   private _calculateCoinsGained(): number {
     // Simple coin calculation
     return this._gameState.currentWave.number * 50 + this._gameState.totalKills * 5;
   }
 
+  /**
+   * Restarts the game
+   */
   private restartGame(): void {
     // This would typically make an API call to restart the game
     console.log('Restarting game...');
     // TODO: Implement restart logic
   }
 
+  /**
+   * Quits the game
+   */
   private _quitGame(): void {
     // This would typically navigate back to the main menu
     console.log('Quitting game...');
     // TODO: Implement quit logic
   }
 
+  /**
+   * Destroys the GameUI and removes it from the DOM
+   */
   public destroy(): void {
     if (this._uiContainer.parentElement) {
       this._uiContainer.parentElement.removeChild(this._uiContainer);

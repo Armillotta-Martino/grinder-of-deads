@@ -1,11 +1,20 @@
 import * as THREE from 'three';
 import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 
+/**
+ * ModelLoadCallback
+ *
+ * Callback type for model loading completion
+ * @param group The loaded THREE.Group
+ * @param gltf Optional GLTF data associated with the model
+ */
 export type ModelLoadCallback = (group: THREE.Group, gltf?: GLTF) => void;
 
 /**
- * The result of loading a model, including the group, original GLTF,
- * size, bounding box, and optional animation mixer
+ * LoadedModel
+ *
+ * Represents a loaded 3D model, including its group, optional GLTF data,
+ * size, bounding box, and optional animation mixer.
  */
 export interface LoadedModel {
   group: THREE.Group;
@@ -22,7 +31,7 @@ export interface LoadedModel {
  * loaded models are returned as THREE.Group instances for consistent handling
  */
 export class ModelLoader {
-  /* Private instance of the GLTFLoader */
+  /** Private instance of the GLTFLoader */
   private loader: GLTFLoader;
 
   constructor() {
@@ -202,7 +211,11 @@ export class ModelLoader {
   }
 }
 
+/**
+ * Default ModelLoader instance for convenience
+ */
 const defaultLoader = new ModelLoader();
+
 /**
  * Load a GLTF model
  * @param url Url of the GLTF model (path relative to the server root)

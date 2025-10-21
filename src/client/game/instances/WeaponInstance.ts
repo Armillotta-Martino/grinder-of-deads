@@ -18,60 +18,77 @@ export class WeaponInstance {
   /* Weapon template (immutable) */
   private _template: WeaponDefinition;
 
-  // The current state of the weapon (ammo, reload, power-ups)
+  /** The current state of the weapon (ammo, reload, power-ups) */
   private _state: WeaponState;
+  /** Get the current weapon state */
   get state(): WeaponState {
     return this._state;
   }
 
+  /** Get the bullet speed */
   get bulletSpeed(): number {
     return this._template.projectileSpeed || Config.WEAPON_DEFAULT_PROJECTILE_SPEED;
   }
 
+  /** Get the bullet range */
   get bulletRange(): number {
     return this._template.range || Config.WEAPON_DEFAULT_RANGE;
   }
 
+  /** Get the current ammo count */
   get ammo(): number {
     return this._state.ammo;
   }
 
+  /** Get the carried ammo count */
   get carriedAmmo(): number {
     return this._state.carriedAmmo;
   }
 
+  /** Get the reload time */
   get reloadTime(): number {
     return this._template.reloadTime;
   }
 
+  /** Get the remaining reload time */
   get reloadRemaining(): number {
     return this._state.reloadRemaining;
   }
+  /** Set the remaining reload time */
   set reloadRemaining(v: number) {
     this._state.reloadRemaining = v;
   }
 
+  /** Get whether the weapon is currently reloading */
   get isReloading(): boolean {
     return this.state.reloadRemaining > 0;
   }
 
+  /** Get the active power-ups */
   get powerUps(): WeaponPowerUp[] {
     return this.state.powerUps;
   }
+  /** Set the active power-ups */
   set powerUps(v: WeaponPowerUp[]) {
     this.state.powerUps = v;
   }
 
+  /** Get the projectile speed */
   get projectileSpeed(): number {
     return this._template.projectileSpeed || Config.WEAPON_DEFAULT_PROJECTILE_SPEED;
   }
+  
+  /** Get the weapon range */
   get range(): number {
     return this._template.range || Config.WEAPON_DEFAULT_RANGE;
   }
+  
+  /** Get the fire rate */
   get fireRate(): number {
     return this._template.fireRate;
   }
-
+  
+  /** Get the shoot sound */
   get shootSound(): Sound {
     return this._template.shootSound;
   }
@@ -136,10 +153,16 @@ export class WeaponInstance {
     return { success: true, damage: dmg };
   }
 
+  /**
+   * Start the reload process
+   */
   public startReload(): void {
-    this.state.reloadRemaining = this._template.reloadTime;
+    this.reloadRemaining = this._template.reloadTime;
   }
 
+  /**
+   * Immediately reload the weapon
+   */
   public reloadImmediate(): void {
     // Load as much as possible into the magazine (respect carried ammo)
     const spaceInMagazine = this._template.magazineSize - this.state.ammo;
@@ -152,6 +175,10 @@ export class WeaponInstance {
     this.state.reloadRemaining = 0;
   }
 
+  /**
+   * Update the weapon state
+   * @param deltaTime Time since last update in seconds
+   */
   public update(deltaTime: number): void {
     if (this.state.reloadRemaining > 0) {
       this.state.reloadRemaining = Math.max(0, this.state.reloadRemaining - deltaTime);
@@ -167,7 +194,9 @@ export class WeaponInstance {
 
   /**
    * Apply a power-up to this weapon instance. If the same power-up type
-   * is already active we ignore the new one.
+   * is already active we ignore the new one
+   * @param powerUp The power-up to apply
+   * @returns
    */
   public applyPowerUp(powerUp: WeaponPowerUp): void {
     // ignore unknown types gracefully
@@ -229,6 +258,10 @@ export class WeaponInstance {
 
   /** Power up calculations */
 
+  /**
+   * Calculate the damage dealt by this weapon instance
+   * @returns The calculated damage
+   */
   public calculateDamage(): number {
     let dmg = this._template.damage;
     // DOUBLE_DAMAGE power-up increase the damage
@@ -244,6 +277,10 @@ export class WeaponInstance {
     return dmg;
   }
 
+  /**
+   * Calculate the fire rate of this weapon instance
+   * @returns The calculated fire rate
+   */
   public calculateFireRate(): number {
     let fireRate = this._template.fireRate;
     // RAPID_FIRE power-up increase the fire rate
@@ -259,6 +296,11 @@ export class WeaponInstance {
     return fireRate;
   }
 
+  /**
+   * Calculate the ammo count after applying a decrease
+   * @param decrease The amount to decrease the ammo by
+   * @returns The projected ammo count
+   */
   public calculateAmmo(decrease: number = 1): number {
     // Return projected ammo after decreasing by `decrease` (does not mutate state)
     if (this._isPowerUpActive(WeaponPowerUpType.INFINITE_AMMO)) {
@@ -267,6 +309,11 @@ export class WeaponInstance {
     return Math.max(0, this.state.ammo - decrease);
   }
 
+  /**
+   * Calculate the carried ammo count after applying a decrease
+   * @param decrease The amount to decrease the carried ammo by
+   * @returns The projected carried ammo count
+   */
   public calculateCarriedAmmo(decrease: number = 1): number {
     // Return projected ammo after decreasing by `decrease` (does not mutate state)
     if (this._isPowerUpActive(WeaponPowerUpType.INFINITE_AMMO)) {

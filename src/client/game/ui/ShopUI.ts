@@ -1,6 +1,10 @@
 import { Player, ShopItem, ShopItemType } from '../../../shared/types/game';
 
+/**
+ * Shop UI class
+ */
 export class ShopUI {
+  /** UI container element */
   private _uiContainer: HTMLElement;
   private _shopPanel!: HTMLElement;
   private _isShopOpen: boolean = false;
@@ -16,6 +20,12 @@ export class ShopUI {
    */
   private _getLocalPlayer: () => Player | undefined;
 
+  /**
+   * Shop UI constructor
+   * @param uiContainer The UI container element
+   * @param onBuy Callback when an item is bought
+   * @param getLocalPlayer Function to get the local player object
+   */
   constructor(
     uiContainer: HTMLElement,
     onBuy: (item: ShopItem) => void,
@@ -27,6 +37,9 @@ export class ShopUI {
     this._createShopPanel();
   }
 
+  /**
+   * Creates the shop panel UI
+   */
   private _createShopPanel(): void {
     this._shopPanel = document.createElement('div');
     this._shopPanel.style.cssText = `
@@ -68,6 +81,9 @@ export class ShopUI {
     this._uiContainer.appendChild(this._shopPanel);
   }
 
+  /**
+   * Toggle the shop UI visibility
+   */
   public toggleShop(): void {
     this._isShopOpen = !this._isShopOpen;
     this._shopPanel.style.display = this._isShopOpen ? 'block' : 'none';
@@ -76,6 +92,10 @@ export class ShopUI {
     if (this._isShopOpen) this.populateShop();
   }
 
+  /**
+   * Opens the shop UI
+   * @returns
+   */
   public openShop(): void {
     if (this._isShopOpen) return;
     this._isShopOpen = true;
@@ -84,12 +104,20 @@ export class ShopUI {
     this.populateShop();
   }
 
+  /**
+   * Closes the shop UI
+   * @returns
+   */
   public closeShop(): void {
     this._isShopOpen = false;
     this._shopPanel.style.display = 'none';
     this._uiContainer.style.pointerEvents = 'none';
   }
 
+  /**
+   * Populates the shop UI with available items
+   * @returns
+   */
   private populateShop(): void {
     const shopContent = this._shopPanel.querySelector('#shop-content');
     if (!shopContent) return;

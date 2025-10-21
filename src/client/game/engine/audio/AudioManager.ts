@@ -1,20 +1,43 @@
 import { AudioInstance } from './AudioInstance';
 
+/**
+ * Singleton AudioManager to manage audio context and samples
+ */
 export class AudioManager {
+  /** Singleton instance */
   private static _instance: AudioManager;
+
+  /** Audio context */
   private _ctx?: AudioContext;
+
+  /** Master gain node */
   private _masterGain?: GainNode;
-  // Map of instance IDs to their audio instances
-  // This keeps the sounds in memory as long as the instance exists
+  /**
+   * Get the master gain node
+   */
+  get masterGain(): GainNode | undefined {
+    return this._masterGain;
+  }
+
+  /**
+   * Map of loaded audio buffers by their normalized URL keys
+   * This keeps the sounds in memory as long as the instance exists
+   */
   private _buffers: Map<string, AudioBuffer> = new Map();
-  // Map of instance IDs to their AudioInstance objects
+
+  /** Map of instance IDs to their AudioInstance objects */
   private _instanceAudio: Map<string, AudioInstance> = new Map();
 
+  /** Counter for generating unique instance IDs */
   private _idCounter: number = 1;
+  /** Get the next unique ID */
   get nextId(): string {
     return (this._idCounter++).toString();
   }
 
+  /**
+   * Private constructor to prevent direct instantiation
+   */
   private constructor() {}
 
   /**
@@ -86,17 +109,8 @@ export class AudioManager {
       // Stop, disconnect, release
       audio.destroy();
       // Remove reference
-      this._instanceAudio.delete(id); 
+      this._instanceAudio.delete(id);
     }
-  }
-
-  /**
-   * Get the singleton instance of the AudioManager
-   * @returns AudioManager instance
-   */
-  public static getInstance(): AudioManager {
-    if (!AudioManager._instance) AudioManager._instance = new AudioManager();
-    return AudioManager._instance;
   }
 
   /**
@@ -152,6 +166,15 @@ export class AudioManager {
   }
 
   /**
+   * Get the singleton instance of the AudioManager
+   * @returns AudioManager instance
+   */
+  public static getInstance(): AudioManager {
+    if (!AudioManager._instance) AudioManager._instance = new AudioManager();
+    return AudioManager._instance;
+  }
+
+  /**
    * Iterate all registered Audio instances and call their update method
    * with the provided listener position. This is used by GameEngine to
    * recompute attenuation for looped sounds on each frame.
@@ -168,22 +191,15 @@ export class AudioManager {
   }
 
   /**
-   * Set the master volume (0.0 - 1.0).
+   * Set the master volume (0 - 100)
    * @param v Volume level
    * @returns
    */
   public setMasterVolume(v: number): void {
     if (!this._masterGain) return;
     // clamp
-    const vol = Math.max(0, Math.min(1, v));
-    this._masterGain.gain.value = vol;
-  }
-  /**
-   * Get the master gain node
-   * @returns GainNode or undefined
-   */
-  public getMasterGain(): GainNode | undefined {
-    return this._masterGain;
+    const vol = Math.max(0, Math.min(100, v));
+    this._masterGain.gain.value = vol / 100;
   }
 
   /**
