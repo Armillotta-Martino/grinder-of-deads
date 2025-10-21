@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { Zombie } from '../../../shared/types/game';
 import { ZombieUI } from '../ui/ZombieUI';
 import { Config } from '../config';
-import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
+import { ColliderInstance } from '../engine/collider/ColliderInstance';
+import { colliderManager } from '../engine/collider/ColliderManager';
+import { ColliderOptions } from '../engine/collider/ColliderOptions';
 import { PlayerInstance } from './PlayerInstance';
 import { dbg } from '../../../shared/debug';
-import { AudioManager } from '../audio/AudioManager';
+import { AudioInstance } from '../engine/audio/AudioInstance';
 // GameEngine import not required here
 
 /**
@@ -84,11 +86,11 @@ export class ZombieInstance {
   private _geometry: THREE.BoxGeometry = Config.ZOMBIE_DEFAULT_GEOMETRY;
   private _material: THREE.MeshStandardMaterial = Config.ZOMBIE_DEFAULT_MATERIAL;
 
-  private _collider?: Collider;
-  get collider(): Collider {
+  private _collider?: ColliderInstance;
+  get collider(): ColliderInstance {
     return this._collider!;
   }
-  set collider(col: Collider) {
+  set collider(col: ColliderInstance) {
     this._collider = col;
   }
 
@@ -110,6 +112,8 @@ export class ZombieInstance {
   private _lastAttackTime: number = 0;
 
   // Gravity is handled by collider-based gravity; per-collider vy is stored on Collider.
+
+  private _audioIdleLoop: AudioInstance;
 
   constructor(zombie: Zombie, scene: THREE.Scene) {
     this._zombie = zombie;
@@ -161,8 +165,12 @@ export class ZombieInstance {
     );
     this._hpUI.attachTo(this._rootMesh);
 
-    // Start to play idle sound loop
-    //this._playIdleSoundLoop();
+    // Init audio
+    this._audioIdleLoop = new AudioInstance(this._zombie.idleSound.url, this, { loop: true, maxDistance: this._zombie.idleSound.maxDistance || 20 });
+    this._audioIdleLoop.play().catch((err) => {
+      // non-fatal: log audio playback failures
+      console.warn('audio play failed', err);
+    });
 
     // Try to load a more detailed zombie model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
@@ -249,47 +257,6 @@ export class ZombieInstance {
     }
   }
 
-  public destroy(scene: THREE.Scene): void {
-    // Stop idle sound loop
-    this._stopIdleSoundLoop();
-    try {
-      // remove collider if attached
-      if (this._collider) {
-        colliderManager.removeById(this._collider.id);
-      } else {
-        // fallback: remove by mesh reference
-        colliderManager.removeByMesh(this.mesh);
-      }
-    } catch (e) {
-      // ignore
-    }
-    // Remove mesh from scene
-    scene.remove(this.mesh);
-  }
-
-  /**
-   * Sounds
-   */
-
-  private _playIdleSoundLoop(): void {
-  const idleSound = this._zombie.idleSound;
-    const idleSoundVolume = this._zombie.idleSoundVolume;
-    // AudioManager.playUrl will load/cache/play and fallback to synth if necessary
-    void AudioManager.getInstance().playLoopAt(idleSound, {
-      // pass the live mesh so AudioManager can read .position each frame
-      pos: this.mesh,
-      maxDistance: 20,
-      // omit curve to use default
-      volume: Math.max(0, Math.min(100, Math.floor((idleSoundVolume ?? 1) * 100))),
-    });
-  }
-
-  private _stopIdleSoundLoop(): void {
-    const idleSound = this._zombie.idleSound;
-  // use a type-assertion to avoid linter type mismatch warnings while keeping runtime behavior
-  void (AudioManager.getInstance() as unknown as { stopLoop: (s: string) => void }).stopLoop(idleSound);
-  }
-
   /**
    * Compatibility helper: return the underlying mesh.
    */
@@ -334,5 +301,23 @@ export class ZombieInstance {
         if (pInstance.isAlive) this.attack(pInstance);
       }
     }
+  }
+
+  public destroy(scene: THREE.Scene): void {
+    // Stop idle sound loop
+    this._audioIdleLoop?.destroy();
+    try {
+      // remove collider if attached
+      if (this._collider) {
+        colliderManager.removeById(this._collider.id);
+      } else {
+        // fallback: remove by mesh reference
+        colliderManager.removeByMesh(this.mesh);
+      }
+    } catch (e) {
+      // ignore
+    }
+    // Remove mesh from scene
+    scene.remove(this.mesh);
   }
 }

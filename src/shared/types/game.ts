@@ -68,9 +68,7 @@ export interface WeaponDefinition {
   readonly unlocked?: boolean;
   readonly cost?: number;
   readonly description?: string;
-  // Optional URL to a shoot sound sample (client will load and play this when firing)
-  readonly shootSound: string;
-  readonly shootSoundVolume: number;
+  readonly shootSound: Sound;
   // Optional gameplay flags (e.g. hitscan vs projectile)
   readonly isProjectile?: boolean;
   readonly projectileSpeed: number;
@@ -120,12 +118,17 @@ export interface Zombie {
   maxHealth: number;
   // Units per second
   speed: number;
-  // optional damage for some zombie types
-  damage?: number;
-  idleSound: string;
-  idleSoundVolume: number;
+  // Damage for some zombie types
+  damage: number;
+  idleSound: Sound;
   isAlive: boolean;
   mutations?: ZombieMutation[];
+}
+
+export interface Sound {
+  url: string;
+  volume: number;
+  maxDistance?: number;
 }
 
 export enum ZombieType {

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Vector3 } from '../../../shared/types/game';
 import { Config } from '../config';
 // model loader helpers (model loading currently commented out in this file)
-import { Collider, colliderManager, ColliderOptions } from '../engine/Collider';
+import { ColliderInstance } from '../engine/collider/ColliderInstance';
+import { colliderManager } from '../engine/collider/ColliderManager';
+import { ColliderOptions } from '../engine/collider/ColliderOptions';
 
 export class ShopInstance {
   private _mesh: THREE.Object3D;
@@ -22,11 +24,11 @@ export class ShopInstance {
     this.mesh.position.set(p.x, p.y, p.z);
   }
 
-  private _collider?: Collider;
-  get collider(): Collider {
+  private _collider?: ColliderInstance;
+  get collider(): ColliderInstance {
     return this._collider!;
   }
-  set collider(col: Collider) {
+  set collider(col: ColliderInstance) {
     this._collider = col;
   }
 

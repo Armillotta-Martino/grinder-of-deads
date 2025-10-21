@@ -5,11 +5,9 @@ export interface GameSettings {
   playerWalkSpeed: number;
 }
 
-const STORAGE_KEY = 'devvit_game_settings_v1';
-
 function load(): GameSettings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(Config.STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       return {
@@ -31,7 +29,7 @@ function load(): GameSettings {
 
 function save(s: GameSettings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(s));
   } catch (e) {
     // ignore storage errors
   }

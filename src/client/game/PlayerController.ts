@@ -3,11 +3,11 @@ import { dbg } from '../../shared/debug';
 import { GameUI } from './ui/GameUI';
 import { Settings } from './Settings';
 import { PlayerInstance } from './instances/PlayerInstance';
-import { colliderManager } from './engine/Collider';
+import { colliderManager } from './engine/collider/ColliderManager';
 import { Config } from './config';
 import { ShopItem } from '../../shared/types/game';
 import { BulletInstance } from './instances/BulletInstance';
-import { AudioManager } from './audio/AudioManager';
+import { AudioInstance } from './engine/audio/AudioInstance';
 
 /**
  * PlayerController
@@ -39,6 +39,8 @@ export class PlayerController {
     return this._instance.camera;
   }
 
+  private _audioInstanceShoot : AudioInstance;
+
   // Camera controls
   private _cameraAngleX: number = 0; // Horizontal rotation
   private _cameraAngleY: number = 0; // Vertical rotation
@@ -51,6 +53,10 @@ export class PlayerController {
     this._scene = scene;
     this._gameUI = gameUI;
     this._setupInput();
+
+    // Init the shoot audio
+    const shootSound = this._instance.equippedWeapon.shootSound;
+    this._audioInstanceShoot = new AudioInstance(shootSound.url, { owner: this });
   }
 
   private _setupInput(): void {
@@ -383,10 +389,11 @@ export class PlayerController {
     }
     dbg('bullet created');
 
-    // Play shoot audio (fire and forget)
-    const shootSound = this._instance.equippedWeapon.shootSound;
-    // AudioManager.playUrl will load/cache/play and fallback to synth if necessary
-    void AudioManager.getInstance().playUrl(shootSound);
+    // Play shoot sound
+    this._audioInstanceShoot.play().catch((err) => {
+      // non-fatal: log audio playback failures
+      console.warn('audio play failed', err);
+    });
 
     // Add to scene
     this._scene.add(bullet.mesh);

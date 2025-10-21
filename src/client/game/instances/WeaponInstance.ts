@@ -1,4 +1,5 @@
 import {
+  Sound,
   WeaponDefinition,
   WeaponPowerUp,
   WeaponPowerUpType,
@@ -71,7 +72,7 @@ export class WeaponInstance {
     return this._template.fireRate;
   }
 
-  get shootSound(): string {
+  get shootSound(): Sound {
     return this._template.shootSound;
   }
 

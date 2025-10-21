@@ -3,12 +3,14 @@ import {
   EventType,
   GameEvent,
   GamePhase,
+  Sound,
   WeaponDefinition,
   WeatherType,
   ZombieMutation,
   ZombieType,
 } from '../../shared/types/game';
-import { ColliderType, ColliderOptions } from './engine/Collider';
+import { ColliderOptions } from './engine/collider/ColliderOptions';
+import { ColliderType } from './engine/collider/ColliderType';
 
 export class Config {
   public static readonly INITIAL_GAME_STATE = {
@@ -36,6 +38,8 @@ export class Config {
       acidRain: false,
     },
   };
+
+  public static readonly STORAGE_KEY = 'devvit_game_settings_v1';
 
   //#region Physics
 
@@ -69,8 +73,7 @@ export class Config {
 
   public static readonly ZOMBIE_SPAWN_INTERVAL_MS = 1000;
 
-  public static readonly ZOMBIE_IDLE_SOUND = 'sounds/effects/zombie_idle.mp3';
-  public static readonly ZOMBIE_IDLE_SOUND_VOLUME = 100; // Volume 0-100
+  public static readonly ZOMBIE_IDLE_SOUND = { url: 'sounds/effects/zombie_idle.mp3', volume: 60, maxDistance: 20 } as Sound;
 
   public static readonly ZOMBIE_SPAWN_HEIGHT = 1;
 
@@ -268,8 +271,7 @@ export class Config {
     unlocked: true,
     cost: 0,
     description: 'Standard issue sidearm',
-    shootSound: 'sounds/effects/pistol_shot.mp3',
-    shootSoundVolume: 1.0,
+    shootSound: { url: 'sounds/effects/pistol_shot.mp3', volume: 100, maxDistance: 100 } as Sound,
     isProjectile: true,
     projectileSpeed: 50,
     maxProjectileDistance: 5000,
@@ -289,8 +291,7 @@ export class Config {
     unlocked: false,
     cost: 100,
     description: 'Standard issue sidearm',
-    shootSound: 'sounds/effects/pistol_2_shot.wav',
-    shootSoundVolume: 1.0,
+    shootSound: { url: 'sounds/effects/pistol_2_shot.wav', volume: 100, maxDistance: 100 } as Sound,
     isProjectile: true,
     projectileSpeed: 50,
     maxProjectileDistance: 5000,

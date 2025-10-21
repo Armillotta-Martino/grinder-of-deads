@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Config } from '../config';
-import { colliderManager, ColliderOptions, ColliderType } from '../engine/Collider';
+import { colliderManager } from '../engine/collider/ColliderManager';
+import { ColliderOptions } from '../engine/collider/ColliderOptions';
+import { ColliderType } from '../engine/collider/ColliderType';
 
 export class ArenaInstance {
   /* Constants */

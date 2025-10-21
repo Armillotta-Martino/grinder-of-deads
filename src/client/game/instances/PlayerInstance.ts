@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Player } from '../../../shared/types/game';
-import { Collider, colliderManager, ColliderOptions, ColliderType } from '../engine/Collider';
+import { ColliderInstance } from '../engine/collider/ColliderInstance';
+import { colliderManager } from '../engine/collider/ColliderManager';
+import { ColliderOptions } from '../engine/collider/ColliderOptions';
+import { ColliderType } from '../engine/collider/ColliderType';
 import { WeaponInstance } from './WeaponInstance';
 import { WeaponsManager } from '../Weapons';
 import { Config } from '../config';
@@ -127,8 +130,8 @@ export class PlayerInstance {
   }
 
   /* Physics */
-  private _collider!: Collider;
-  get collider(): Collider {
+  private _collider!: ColliderInstance;
+  get collider(): ColliderInstance {
     return this._collider!;
   }
 

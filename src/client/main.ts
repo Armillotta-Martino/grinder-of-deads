@@ -5,11 +5,11 @@ import { GameUI } from './game/ui/GameUI';
 import { MenuUI } from './game/ui/MenuUI';
 import { SettingsUI } from './game/ui/SettingsUI';
 import { PauseUI } from './game/ui/PauseUI';
-import { AudioManager } from './game/audio/AudioManager';
+import { AudioManager } from './game/engine/audio/AudioManager';
 import { Player, GamePhase } from '../shared/types/game';
 import { setDebug } from '../shared/debug';
 import { WeaponsManager } from './game/Weapons';
-import { colliderManager } from './game/engine/Collider';
+import { colliderManager } from './game/engine/collider/ColliderManager';
 import { Config } from './game/config';
 
 // Game setup

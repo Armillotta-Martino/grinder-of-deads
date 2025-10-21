@@ -10,13 +10,14 @@ import {
   ZombieMutation,
 } from '../../../shared/types/game';
 import { dbg } from '../../../shared/debug';
-import { colliderManager, Collider } from './Collider';
+import { ColliderInstance } from './collider/ColliderInstance';
+import { colliderManager } from './collider/ColliderManager';
 import { PlayerInstance } from '../instances/PlayerInstance';
 import { ZombieInstance } from '../instances/ZombieInstance';
 import { BulletInstance } from '../instances/BulletInstance';
 import { ArenaInstance } from '../instances/ArenaInstance';
 import { ShopInstance } from '../instances/ShopInstance';
-import { AudioManager } from '../audio/AudioManager';
+import { AudioManager } from './audio/AudioManager';
 import { Config } from '../config';
 
 export class GameEngine {
@@ -29,7 +30,7 @@ export class GameEngine {
 
   // States of the game
   private _isGameStarted: boolean = false;
-    get isGameStarted(): boolean {
+  get isGameStarted(): boolean {
     return this._isGameStarted;
   }
   set isGameStarted(value: boolean) {
@@ -65,17 +66,21 @@ export class GameEngine {
   // Camera currently used for rendering (can be menu camera or a player camera)
   private _activeCamera!: THREE.PerspectiveCamera;
 
-  constructor(scene: THREE.Scene, menuCamera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer) {
+  constructor(
+    scene: THREE.Scene,
+    menuCamera: THREE.PerspectiveCamera,
+    renderer: THREE.WebGLRenderer
+  ) {
     this._scene = scene;
     this._menuCamera = menuCamera;
     this._renderer = renderer;
     this._gameState = this._createInitialGameState();
 
-  // create bullet debug group
-  this._bulletDebugGroup = new THREE.Group();
-  this._bulletDebugGroup.name = 'bullet_debug_group';
-  this._bulletDebugGroup.visible = this._bulletDebugEnabled;
-  this._scene.add(this._bulletDebugGroup);
+    // create bullet debug group
+    this._bulletDebugGroup = new THREE.Group();
+    this._bulletDebugGroup.name = 'bullet_debug_group';
+    this._bulletDebugGroup.visible = this._bulletDebugEnabled;
+    this._scene.add(this._bulletDebugGroup);
 
     // start with the menu camera as the active camera
     this._activeCamera = this._menuCamera;
@@ -119,6 +124,10 @@ export class GameEngine {
     return this._shop;
   }
 
+  public getActivePlayerInstance(): PlayerInstance | undefined {
+    return Array.from(this._players.values()).find((p) => p.camera === this._activeCamera);
+  }
+
   private _createInitialGameState(): GameState {
     return Config.INITIAL_GAME_STATE;
   }
@@ -157,6 +166,8 @@ export class GameEngine {
     // TODO Not used now. I will use it in the future
     const instance = new PlayerInstance(player, this._scene);
     this._players.set(player.id, instance);
+    // Set the active camera to the new player instance's camera
+    this._activeCamera = instance.camera;
   }
 
   public spawnZombie(zombie: Zombie): void {
@@ -238,7 +249,6 @@ export class GameEngine {
       speed: this._getZombieSpeed(zombieType ?? ZombieType.BASIC, mutations),
       damage: this._getZombieDamage(zombieType ?? ZombieType.BASIC, mutations),
       idleSound: Config.ZOMBIE_IDLE_SOUND,
-      idleSoundVolume: Config.ZOMBIE_IDLE_SOUND_VOLUME,
       mutations,
       isAlive: true,
     };
@@ -317,7 +327,7 @@ export class GameEngine {
   public update(deltaTime: number): void {
     // Skip updates if the game is paused
     if (this.isGamePaused) return;
-    
+
     // Apply gravity first so vertical positions are up-to-date
     this._applyGravity(deltaTime);
 
@@ -333,14 +343,14 @@ export class GameEngine {
   }
 
   private _updateAudio(): void {
-        // Update audio attenuation for active looping sources based on the active camera (listener)
+    // Update audio attenuation for active looping sources based on the active camera (listener)
     try {
       // Prefer the player mesh position when the active camera belongs to a PlayerInstance.
       // Find a player instance whose camera is the active camera and use its mesh position
       let listenerPos: { x: number; y: number; z: number } | undefined;
 
       try {
-        const playerEntry = Array.from(this._players.values()).find((p) => p.camera === this._activeCamera);
+        const playerEntry = this.getActivePlayerInstance();
         if (playerEntry) {
           const mesh = playerEntry.getMesh();
           listenerPos = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
@@ -356,7 +366,8 @@ export class GameEngine {
       }
 
       if (listenerPos) {
-        AudioManager.getInstance().updateAllLoopVolumes(listenerPos);
+        // Update all registered AudioInstances so looped sounds recompute their gain
+        AudioManager.getInstance().updateAll(listenerPos);
       }
     } catch (e) {
       // ignore audio update failures
@@ -390,14 +401,18 @@ export class GameEngine {
         }
 
         // sync into game state if this mesh belongs to a player or zombie
-        const playerEntry = Array.from(this._players.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        const playerEntry = Array.from(this._players.entries()).find(
+          ([, inst]) => inst.getMesh() === mesh
+        );
         if (playerEntry) {
           const pid = playerEntry[0];
           const player = this._gameState.players.find((p) => p.id === pid);
           if (player) player.position.y = mesh.position.y;
         }
 
-        const zombieEntry = Array.from(this._zombies.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        const zombieEntry = Array.from(this._zombies.entries()).find(
+          ([, inst]) => inst.getMesh() === mesh
+        );
         if (zombieEntry) {
           const zid = zombieEntry[0];
           const zombie = this._gameState.zombies.find((z) => z.id === zid);
@@ -462,7 +477,7 @@ export class GameEngine {
   // a -> b that should be added to a to move it out of penetration. For
   // simplicity this supports sphere-sphere and AABB overlaps (box approximated
   // in world-space using halfSize).
-  private _computeMTV(a: Collider, b: Collider): THREE.Vector3 | null {
+  private _computeMTV(a: ColliderInstance, b: ColliderInstance): THREE.Vector3 | null {
     // sphere-sphere
     if (a.type === 'sphere' && b.type === 'sphere') {
       const pa = a.getWorldPosition();
@@ -552,7 +567,7 @@ export class GameEngine {
   }
 
   // Translate the collider's attached mesh by the given world-space vector.
-  private _translateCollider(collider: Collider, v: THREE.Vector3): void {
+  private _translateCollider(collider: ColliderInstance, v: THREE.Vector3): void {
     if (!collider || !collider.mesh) return;
 
     // If collider is attached to a PlayerInstance or ZombieInstance, update
@@ -674,13 +689,13 @@ export class GameEngine {
 
         const entity = this._zombies.get(zombie.id);
         if (entity) {
-            // Sync visuals and advance per-instance logic (animations, collisions)
-            entity.updateFromState(this._menuCamera);
-            try {
-              entity.update(deltaTime);
-            } catch (e) {
-              // keep game loop robust if one zombie update fails
-            }
+          // Sync visuals and advance per-instance logic (animations, collisions)
+          entity.updateFromState(this._menuCamera);
+          try {
+            entity.update(deltaTime);
+          } catch (e) {
+            // keep game loop robust if one zombie update fails
+          }
         }
       }
     });
@@ -744,7 +759,7 @@ export class GameEngine {
       const aliveZombiesInstances = Array.from(this._zombies.values()).filter(
         (inst) => inst && inst.isAlive
       ).length;
-      
+
       // only complete the wave if there are no alive zombies anywhere and no pending spawns
       if (aliveZombiesState === 0 && aliveZombiesInstances === 0 && this._pendingSpawns === 0) {
         this._gameState.gamePhase = GamePhase.WAVE_COMPLETE;
@@ -792,7 +807,9 @@ export class GameEngine {
   ): GameEngine {
     if (!GameEngine._instance) {
       if (!scene || !camera || !renderer) {
-        throw new Error('GameEngine not initialized: scene, camera and renderer must be provided on first getInstance() call');
+        throw new Error(
+          'GameEngine not initialized: scene, camera and renderer must be provided on first getInstance() call'
+        );
       }
       GameEngine._instance = new GameEngine(scene, camera, renderer);
     }
