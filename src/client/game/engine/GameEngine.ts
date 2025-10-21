@@ -379,7 +379,7 @@ export class GameEngine {
         // Try to get the active player instance's position
         const playerEntry = this.getActivePlayerInstance();
         if (playerEntry) {
-          const mesh = playerEntry.getMesh();
+          const mesh = playerEntry.mesh;
           listenerPos = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
         }
       } catch (_err) {
@@ -427,14 +427,14 @@ export class GameEngine {
         // After movement, if this collider belongs to a player or zombie
         // update the authoritative GameState so UI and networking reflect it.
         const mesh = col.mesh as THREE.Object3D;
-        const playerEntry = Array.from(this._players.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        const playerEntry = Array.from(this._players.entries()).find(([, inst]) => inst.mesh === mesh);
         if (playerEntry) {
           const pid = playerEntry[0];
           const player = this._gameState.players.find((p) => p.id === pid);
           if (player) player.position.y = mesh.position.y;
         }
 
-        const zombieEntry = Array.from(this._zombies.entries()).find(([, inst]) => inst.getMesh() === mesh);
+        const zombieEntry = Array.from(this._zombies.entries()).find(([, inst]) => inst.mesh === mesh);
         if (zombieEntry) {
           const zid = zombieEntry[0];
           const zombie = this._gameState.zombies.find((z) => z.id === zid);
@@ -513,14 +513,14 @@ export class GameEngine {
         const separationStrength = Config.ZOMBIE_COLLIDER_SEPARATION_STRENGTH;
         const all = colliderManager.getAll();
         const myEntity = this._zombies.get(zombie.id);
-        const myMesh = myEntity ? myEntity.getMesh() : undefined;
+        const myMesh = myEntity ? myEntity.mesh : undefined;
         all.forEach((otherCol) => {
           if (!otherCol) return;
           const otherMesh = otherCol.mesh as THREE.Object3D;
           if (!otherMesh || otherMesh === myMesh) return;
           // find zombie entity that owns this mesh
           const otherZombieEntry = Array.from(this._zombies.entries()).find(
-            ([, entity]) => entity.getMesh() === otherMesh
+            ([, entity]) => entity.mesh === otherMesh
           );
           if (!otherZombieEntry) return;
           const otherZombieId = otherZombieEntry[0];
@@ -762,7 +762,7 @@ export class GameEngine {
       // Try to sync with game state players/zombies if possible
       // Players: find matching player by matching mesh reference
       const playerEntry = Array.from(this._players.entries()).find(
-        ([, inst]) => inst.getMesh() === mesh
+        ([, inst]) => inst.mesh === mesh
       );
       if (playerEntry) {
         const pid = playerEntry[0];
@@ -776,7 +776,7 @@ export class GameEngine {
 
       // Zombies: do the same
       const zombieEntry = Array.from(this._zombies.entries()).find(
-        ([, inst]) => inst.getMesh() === mesh
+        ([, inst]) => inst.mesh === mesh
       );
       if (zombieEntry) {
         const zid = zombieEntry[0];

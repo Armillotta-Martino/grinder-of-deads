@@ -91,7 +91,7 @@ _gameEngine.addPlayer(_localPlayer);
  */
 
 // Create player controller and UI
-const _gameUI = new GameUI(_gameEngine.getGameState());
+const _gameUI = new GameUI(_gameEngine.gameState);
 
 /**
  * Settings UI
@@ -181,7 +181,7 @@ if (!_playerInstance) throw new Error('PlayerInstance not found after addPlayer'
 const _playerController = new PlayerController(_playerInstance, _scene, _gameUI);
 
 // Switch the engine to render from the player's camera now that it's initialized
-_gameEngine.setActiveCamera(_playerInstance.camera);
+_gameEngine.activeCamera = _playerInstance.camera;
 
 // Game loop
 let _lastTime = performance.now();
@@ -208,10 +208,10 @@ function _gameLoop(): void {
   }
 
   // Keep UI alive so e.g. menu visual state can be refreshed if needed
-  _gameUI.update(_gameEngine.getGameState(), _localPlayer);
+  _gameUI.update(_gameEngine.gameState, _localPlayer);
 
   // Check for game over
-  if (_gameEngine.getGameState().gamePhase === GamePhase.GAME_OVER) {
+  if (_gameEngine.gameState.gamePhase === GamePhase.GAME_OVER) {
     // Game over logic is handled by UI
   }
 }
@@ -270,7 +270,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
   const { innerWidth, innerHeight } = window;
   try {
-    const active = _gameEngine.getActiveCamera();
+    const active = _gameEngine.activeCamera;
     active.aspect = innerWidth / innerHeight;
     active.updateProjectionMatrix();
     _renderer.setSize(innerWidth, innerHeight);

@@ -289,14 +289,6 @@ export class ZombieInstance {
   }
 
   /**
-   * Get the underlying mesh object
-   * @returns The mesh object
-   */
-  public getMesh(): THREE.Object3D {
-    return this.mesh;
-  }
-
-  /**
    * Update the zombie's visual state from its internal state
    * @param delta The time delta since the last update
    */

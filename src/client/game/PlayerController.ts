@@ -220,7 +220,7 @@ export class PlayerController {
 
     // find any collider that belongs to the shop (we named its group 'shop_instance')
     const all = colliderManager.getAll();
-    const playerMesh = this._instance.getMesh ? this._instance.getMesh() : this._instance.mesh;
+    const playerMesh = this._instance.mesh ? this._instance.mesh : this._instance.mesh;
     const playerCollider = colliderManager.getByMesh(playerMesh);
     if (!playerCollider) return;
 
@@ -383,7 +383,7 @@ export class PlayerController {
 
     // Player world position (use mesh world position so it matches collider/visuals)
     const playerWorldPos = new THREE.Vector3();
-    this._instance.getMesh().getWorldPosition(playerWorldPos);
+    this._instance.mesh.getWorldPosition(playerWorldPos);
 
     // Direction from player to target
     const dir = targetPoint.clone().sub(playerWorldPos).normalize();
