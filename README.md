@@ -190,3 +190,16 @@ How to contribute
 - Add tests for behavior when possible and update README or code comments describing new config keys or public APIs.
 
 If you'd like, I can convert this README TODO into individual issues or a project board with prioritized tickets.
+
+
+
+
+CUSTOM TODO (MVP TODO)
+
+- Create 3d models
+- Add 3d models
+- Add textures
+- Add 3d animations
+- Add sounds
+- Make the UI better
+- Add music

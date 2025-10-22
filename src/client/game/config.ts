@@ -204,7 +204,7 @@ export class Config {
   public static readonly PLAYER_CAMERA_SENSITIVITY = 0.002;
   public static readonly PLAYER_CAMERA_DEFAULT_DISTANCE = 5;
   public static readonly PLAYER_CAMERA_DEFAULT_HEIGHT = 2;
-  public static readonly PLAYER_DEFAULT_GEOMETRY = new THREE.BoxGeometry(1.5, 2, 1.5);
+  public static readonly PLAYER_DEFAULT_GEOMETRY = new THREE.BoxGeometry(1, 1.8, 0.5);
   public static readonly PLAYER_DEFAULT_MATERIAL = new THREE.MeshStandardMaterial({
     color: 0x00ff88,
     emissive: 0x001100,

@@ -8,6 +8,8 @@ import { ColliderOptions } from '../engine/collider/ColliderOptions';
 import { PlayerInstance } from './PlayerInstance';
 import { dbg } from '../../../shared/debug';
 import { AudioInstance } from '../engine/audio/AudioInstance';
+import { centerOnFloor, loadGLTFAsync, LoadedModel } from '../loaders/ModelLoader';
+import { AnimationInstance } from '../engine/AnimationInstance';
 // GameEngine import not required here
 
 /**
@@ -124,8 +126,8 @@ export class ZombieInstance {
   /** Visibility timeout for health bar */
   private _hpVisibleUntil: number = 0;
 
-  /** Optional mixer for animated models */
-  private _mixer?: THREE.AnimationMixer | undefined;
+  /** Animation helper that owns the mixer and actions */
+  private _animations?: AnimationInstance | undefined;
 
   /** ms between attacks */
   private _attackCooldown: number = 1000;
@@ -202,30 +204,59 @@ export class ZombieInstance {
     // Try to load a more detailed zombie model asynchronously. If it succeeds,
     // replace the placeholder with the loaded group. Keep the placeholder in
     // place until the model is ready so colliders remain valid.
-    /*loadGLTFAsync('/models/test/zombie.glb')
-      .then(({ group, mixer }) => {
+    loadGLTFAsync('/models/test/zombie.glb')
+      .then((result: LoadedModel) => {
+        const { group, gltf, mixer } = result;
         try {
-          // Position and scale the loaded group to match expectations
+          // Position the loaded group so its feet sit on the floor.
+          // We intentionally do NOT call `fitToSize` here so the model
+          // keeps the scale exported from Blender (apply transforms in
+          // Blender before export to bake in the intended size).
           centerOnFloor(group);
-          fitToSize(group, 1);
 
-          // Replace placeholder in the scene
-          const parent = placeholder.parent;
+          // Replace the visual placeholder (child of the root) with the loaded
+          // group so colliders which are attached to the root remain valid.
+          const parent = this._visualMesh.parent;
           if (parent) {
-            // preserve world transform of placeholder
-            group.position.copy(placeholder.position);
-            group.rotation.copy(placeholder.rotation);
-            group.name = placeholder.name;
+            // preserve local transform of the placeholder
+            group.position.copy(this._visualMesh.position);
+            group.rotation.copy(this._visualMesh.rotation);
+            group.name = this._visualMesh.name;
             parent.add(group);
-            parent.remove(placeholder);
+            parent.remove(this._visualMesh);
           }
 
-          this._mesh = group;
-          this._mixer = mixer;
+          // Use the loaded group as the new visual mesh and store the mixer
+          this._visualMesh = group;
+          // Create the AnimationInstance wrapper and store it for use
+          this._animations = new AnimationInstance(this._rootMesh, gltf, mixer);
 
-          // Re-attach UI to the new group
+          // Re-attach UI to the root (keep UI attached to the entity base)
           if (this._hpUI) {
-            this._hpUI.attachTo(this._mesh);
+            this._hpUI.attachTo(this._rootMesh);
+          }
+
+          // If the GLTF includes animations, play a sensible default (Idle or first clip)
+          try {
+            if (gltf && gltf.animations && gltf.animations.length > 0) {
+              
+              // Log available animation names so developer can choose which to play
+              try {
+                const names = gltf.animations.map((c) => c.name || '<unnamed>');
+                dbg('zombie animations available', names);
+              } catch (e) {
+                dbg('failed to list zombie animations', e);
+              }
+
+              // Play walking or first clip
+              const walkingClip = gltf.animations.find((c) => c.name && c.name == "walking");
+              if (walkingClip && this._animations) {
+                this._animations.playClipByName(walkingClip.name || walkingClip.uuid || 'default', 0);
+              }
+            }
+          } catch (e) {
+            // Non-fatal if animations cannot be started
+            dbg('zombie animation start failed', e);
           }
         } catch (e) {
           // If anything goes wrong, keep the placeholder and continue.
@@ -235,7 +266,7 @@ export class ZombieInstance {
       .catch((err) => {
         // Keep placeholder on error; log for debugging
         console.warn('[ZombieInstance] model load failed, using placeholder', err);
-      });*/
+      });
   }
 
   /**
@@ -293,10 +324,21 @@ export class ZombieInstance {
    * @param delta The time delta since the last update
    */
   public update(delta: number): void {
-    if (this._mixer) this._mixer.update(delta);
+    if (this._animations) this._animations.update(delta);
 
     // Check for collisions
     this._handleCollisions();
+  }
+
+  /**
+   * Play an animation clip by name (cross-fades from the current action)
+   * @param name The clip name to play (case-insensitive). If not found, plays the first clip.
+   * @param fade Seconds to cross-fade (default 0.25)
+   */
+  public playAnimationByName(name: string, fade: number = 0.25): void {
+    if (this._animations) {
+      this._animations.playClipByName(name, fade);
+    }
   }
 
   /**

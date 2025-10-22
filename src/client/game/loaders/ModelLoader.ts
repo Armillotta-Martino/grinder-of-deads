@@ -106,8 +106,10 @@ export class ModelLoader {
 
           let mixer: THREE.AnimationMixer | undefined;
           if (gltf && gltf.animations && gltf.animations.length > 0) {
+            // Create an AnimationMixer for the group but do NOT auto-play clips.
+            // Owners (ZombieInstance, PlayerInstance, etc.) should explicitly
+            // request which clips to play to avoid unexpected default playback.
             mixer = new THREE.AnimationMixer(group);
-            gltf.animations.forEach((clip) => mixer?.clipAction(clip).play());
           }
 
           resolve({ group, gltf, size, boundingBox, mixer });

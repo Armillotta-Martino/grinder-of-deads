@@ -283,7 +283,7 @@ export class PlayerController {
       // Update player position
       this._instance.position.x += moveDir.x;
       this._instance.position.z += moveDir.z;
-      dbg('move', { x: this._instance.position.x, z: this._instance.position.z });
+      /*dbg('move', { x: this._instance.position.x, z: this._instance.position.z });*/
 
       // Keep player within arena bounds: GameEngine places arena centered at origin with width = ARENA_SIZE
       // so the usable range along each axis is +/- ARENA_SIZE/2. Subtract a padding equal to the player's half-width

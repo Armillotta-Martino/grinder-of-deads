@@ -542,6 +542,15 @@ export class GameEngine {
 
         const entity = this._zombies.get(zombie.id);
         if (entity) {
+          // Orient the visual to face the nearest player (yaw only) so zombies
+          // point toward the player as they move.
+          try {
+            const yaw = Math.atan2(direction.x, direction.z);
+            entity.mesh.rotation.y = yaw;
+          } catch (e) {
+            // defensive: if mesh not available or rotation fails, ignore
+          }
+
           // Sync visuals and advance per-instance logic (animations, collisions)
           entity.updateFromState(this._menuCamera);
           try {
